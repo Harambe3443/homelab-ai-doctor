@@ -1,0 +1,8 @@
+# secrets and local state: never commit these
+.env
+data/*
+!data/setup-notes.example.txt
+
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -1,0 +1,238 @@
+# 🩺 HomeLab AI Doctor
+
+**An AI on-call assistant for your Docker home server.** When something breaks, it gathers the
+evidence, asks Claude what went wrong, and sends a diagnosis to your phone. If a fix is safe,
+you get an **Approve** button. Nothing changes on your server without your tap.
+
+- 🔍 **Diagnoses outages automatically.** It reacts to container crashes, out-of-memory kills, crash loops,
+  unhealthy healthchecks and Uptime Kuma alerts, and reads logs, Docker events, disk, RAM, temperatures and the kernel log.
+- ✅ **One-tap fixes.** Restart or start containers, in the right order, after you approve.
+- 💬 **Talk back.** Reply on any report ("the USB drive dropped, try remounting it"). Claude re-checks
+  the server and can propose a shell command, which runs only after you enter your PIN.
+- 🛡️ **VPN (gluetun) watchdog.** It catches apps stuck on a restarted gluetun's old network, a dead
+  tunnel, IP leaks and a forwarded-port mismatch, and can reconnect stuck apps automatically.
+- 📦 **System updates.** You get told when `apt` updates are waiting and can approve the install, then approve the reboot.
+- 🌅 **Daily health check.** It only pings you when something needs attention.
+- 🔌 **Works with what you already run.** Optional integrations for notification apps, Home Assistant,
+  monitoring tools, *arr apps, NAS/hypervisor platforms and more (see [Integrations](#integrations)).
+- 💸 **Cheap and capped.** Typically $0.10–$1 a month in API costs, with a hard daily spending limit.
+
+> Uses the [Claude API](https://console.anthropic.com) (bring your own key). Not affiliated with Anthropic.
+
+---
+
+## How it works
+
+```
+ Docker events ─┐                                   ┌─► 📱 push (Home Assistant or ntfy)
+ Uptime Kuma ───┼─► gather evidence ─► Claude ─► report ─┤
+ gluetun checks ┤   (logs, events,                  └─► [Approve] ─► fix runs
+ daily 8 AM ────┘    disk, temps…)
+```
+
+Monitoring itself is free; it only uses the AI when something is actually wrong. A problem that
+**stays** broken is diagnosed once, not every few minutes.
+
+## Safety model
+
+| What | How it's limited |
+|---|---|
+| Reading Docker | Through a **read-only** socket proxy (no create, delete or exec) |
+| Restarting containers | A **second proxy** that only allows start/stop/restart, used only after you approve |
+| Approve links | Random, single-use, expire after 2 hours |
+| Shell commands (optional) | You see the exact command, with warnings for destructive ones. Needs your **PIN**, which the **host** checks against a hash the container can't read. 5 wrong PINs lock it for 1 hour. Every command is logged |
+| System updates / reboot (optional) | The container can only drop an empty "go" file; the host runs one fixed command |
+| Secrets in logs | Passwords, tokens and API keys are stripped before anything is sent to the AI |
+| Itself | It can never restart or stop its own containers |
+
+Everything it sends to Claude is visible under **"Raw diagnostics sent to the AI"** on each report.
+
+## Quick start
+
+**Requirements:** Docker with Compose, a Claude API key, and either the
+[Home Assistant companion app](https://companion.home-assistant.io/) or [ntfy](https://ntfy.sh) for notifications.
+Runs on any Linux host with Docker. The optional host helpers need systemd, and the update helper
+also needs an apt-based distro (Debian, Ubuntu, Raspberry Pi OS, Mint).
+
+> **Status: early release.** So far it has been used on one Ubuntu Server 24.04 home server. Other
+> distros and setups should work, since the AI is told your distro and how you manage containers
+> (via `data/setup-notes.txt`), but they're less tested. Issues and PRs welcome.
+
+1. Get the files:
+
+```bash
+git clone https://github.com/Harambe3443/homelab-ai-doctor.git
+```
+
+```bash
+cd homelab-ai-doctor
+```
+
+2. Create your settings:
+
+```bash
+cp .env.example .env
+```
+
+```bash
+cp data/setup-notes.example.txt data/setup-notes.txt
+```
+
+3. Generate a webhook token:
+
+```bash
+openssl rand -hex 16
+```
+
+4. Edit `.env`: set `ANTHROPIC_API_KEY`, `WEBHOOK_TOKEN`, `SERVER_NAME`, `REPORT_BASE_URL` (your Tailscale/VPN
+   address is best, see [the tip below](#endpoints)) and either the
+   `HA_*` settings or `NTFY_URL`. Then describe your server in `data/setup-notes.txt`: what you run,
+   how you manage containers (plain compose, Portainer, Unraid…), your drives and any scheduled jobs.
+   The AI uses this, plus your distro (detected automatically), to write commands that fit **your** setup.
+
+```bash
+nano .env
+```
+
+5. Start it. The compose file uses the prebuilt image; to build from source instead, switch it to `build: .`:
+
+```bash
+docker compose up -d
+```
+
+6. Check that it started:
+
+```bash
+docker logs homelab-ai-doctor
+```
+
+7. Try a health check (replace `YOURTOKEN`). It prints a link to the report:
+
+```bash
+curl "http://localhost:8765/run?token=YOURTOKEN&mode=daily&notify=false"
+```
+
+### Uptime Kuma (optional)
+
+**Settings → Notifications → Setup Notification → Webhook**
+- Post URL: `http://SERVER_IP:8765/kuma?token=YOURTOKEN`
+- Request Body: *Preset – application/json*
+
+Monitors are matched to containers by name, or by port. Use `MONITOR_MAP` in `.env` for ones that don't match.
+
+## Optional host helpers
+
+These add features that need the host, not just Docker. Each is a small, readable script you can
+inspect first, and each has an `--uninstall` option.
+
+| Script | Adds |
+|---|---|
+| `sudo bash host/install-updater.sh` | Update alerts with Approve to install, then Approve to reboot (apt-based distros) |
+| `sudo bash host/install-command-runner.sh` | Claude-proposed shell commands, run after you enter your PIN |
+
+## Integrations
+
+All optional and **off until you add their settings** to `.env` (each is documented there). Every
+watcher uses the same rules: confirm a problem before alerting, diagnose it **once**, remind after
+12 hours, and tell you when it clears.
+
+**Get notified your way**
+
+| Integration | What you get |
+|---|---|
+| [Apprise](https://github.com/caronc/apprise/wiki) | Discord, Slack, Gotify, Pushover, email, Matrix, Signal… 100+ services, with report and Approve links |
+| Telegram bot | Alerts with buttons. **Reply to an alert to talk to Claude**; `/status` and `/check` commands |
+| Home Assistant (MQTT discovery) | Entities appear automatically: problem sensor, last report, AI spend, pending updates/approvals, a "Run health check" button and optionally "Approve latest container fix" |
+
+**Feed it alerts from other tools:** `POST /alert?token=…&source=NAME` accepts Grafana and Prometheus
+Alertmanager payloads, Netdata, Beszel, Healthchecks.io and generic JSON. Firing alerts get diagnosed,
+and resolved alerts close the problem.
+
+**Watch more things**
+
+| Integration | Catches |
+|---|---|
+| Sonarr, Radarr, Prowlarr, Lidarr, Readarr | Their own health checks: indexers down, download client unreachable, missing root folders… |
+| Scrutiny | Drives failing SMART, before they die |
+| Any DNS server | Pi-hole, AdGuard Home, Unbound or your router not answering lookups |
+| Backups (any tool) | No new backup files within the expected time (restic, Borg, Kopia, Duplicati, rsync…) |
+| UPS via NUT | Power outage and low battery, with a one-PIN clean shutdown |
+| Speedtest Tracker | Internet slower than you expect, several tests in a row |
+| Tailscale | Chosen devices dropping off your tailnet |
+| Proxmox VE | Offline nodes, full or inactive storage, degraded ZFS, start-on-boot VMs/CTs that are down |
+| TrueNAS | Unhealthy pools and critical alerts |
+| Unraid 7.2+ | Disabled or failing array disks |
+
+**Safer and smarter fixes**
+
+| Feature | What it does |
+|---|---|
+| Don't interrupt viewers | Approved restarts of Jellyfin, Emby or Plex wait until nobody is watching |
+| Recreate a stack | For containers stuck after their network container was recreated: one-tap Portainer redeploy, or a PIN-approved `docker compose` command for plain compose, Dockge, Komodo and similar |
+| Roll back an update | Remembers each container's previous image; if something breaks right after an update, Claude can offer to put the old image back (PIN-approved) |
+
+## Cost
+
+Monitoring is free. AI calls (prices per million tokens at the time of writing):
+
+| Event | Model | Typical cost |
+|---|---|---|
+| Daily check | Haiku | ~0.1¢ |
+| Outage diagnosis | Sonnet | ~3–8¢ (depends on how many containers you run) |
+| Reply in a conversation | Sonnet | ~6¢ |
+
+A quiet month is usually **$0.10–$0.30**. `DAILY_BUDGET_USD` (default $0.50) is a hard cap. When it's
+reached, monitoring and auto-fixes keep running, but AI calls pause until the next day. Set a monthly
+limit in the Anthropic console as well.
+
+## Configuration
+
+All settings are in [`.env.example`](.env.example), with comments. The most useful ones:
+
+| Setting | What it does |
+|---|---|
+| `WATCH_IGNORE` | Containers you stop and start on purpose a lot |
+| `PROTECTED_CONTAINERS` | Containers the AI may never propose touching |
+| `GLUETUN_AUTO_RESTART_DEPENDENTS` | Reconnect apps to gluetun automatically after it restarts |
+| `NOTIFY_DAILY_WHEN_OK` | Get a daily "all good" message too |
+| `WATCH_MOUNTS` | Drives to watch for "full" or "not mounted" (must be under `/mnt`) |
+
+## Endpoints
+
+| Path | |
+|---|---|
+| `POST /kuma?token=` | Uptime Kuma webhook |
+| `GET /run?token=&mode=daily` | Run the daily check now |
+| `GET /run?token=&mode=incident&target=NAME` | Diagnose a container now |
+| `GET /gluetun?token=` | Gluetun status, without using AI |
+| `GET /status?token=` | Open problems, pending updates and today's AI spend |
+| `POST /alert?token=&source=NAME` | Alerts from Grafana, Alertmanager, Netdata, Beszel, Healthchecks… |
+| `GET /r/<id>` | A report (links are unguessable; keep the port on your LAN or VPN) |
+
+**Don't expose port 8765 to the internet.** Use your LAN, or a VPN such as Tailscale or WireGuard, to reach reports from your phone.
+
+> **Tip: use your VPN address for `REPORT_BASE_URL`.** If you use Tailscale (or another VPN), set
+> `REPORT_BASE_URL` to the server's Tailscale IP (`tailscale ip -4`, e.g. `http://100.x.y.z:8765`) or
+> MagicDNS name instead of its LAN IP. Links in notifications then open from anywhere, on Wi-Fi or cellular,
+> and the page isn't reachable by everyone else on your home network.
+>
+> **If report links don't open on your phone but `curl http://SERVER_IP:8765/health` works on the server**,
+> your phone is probably sending local traffic through the VPN (an exit node, or another device sharing your
+> home subnet), or a firewall on the server only allows VPN traffic. Using the VPN address avoids both.
+
+## Development
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+for t in tests/test_*.py; do python -I "$t" || break; done
+```
+
+The tests use fake Docker, Home Assistant and Claude endpoints, so they need no API key and no Docker.
+
+## Disclaimer
+
+AI diagnoses can be wrong. Read proposed fixes and commands before approving them, especially the
+ones flagged with ⚠️. You are responsible for what runs on your server. Provided as is, under the MIT license.

@@ -1,0 +1,18 @@
+Copy this file to data/setup-notes.txt and describe YOUR server. The AI reads it on every
+diagnosis, so the more it knows, the better its answers. Plain sentences are fine. Example:
+
+Hostname homelab, LAN IP 192.168.1.10. Ubuntu Server 24.04 on a mini PC (8 cores, 16 GB RAM).
+
+Networking: router does DHCP; Pi-hole on this server is the DNS for the whole house, so if
+Pi-hole is down the internet seems down for everyone. Tailscale for remote access. UFW firewall.
+
+Storage: OS on the internal SSD. A 4 TB USB drive is mounted at /mnt/media with the movie and
+TV library. USB drives can disconnect, which breaks anything using them.
+
+Docker, managed with Portainer. Services: Jellyfin, Sonarr, Radarr, Home Assistant, Pi-hole, Nextcloud, Vaultwarden, Uptime Kuma.
+qBittorrent and Prowlarr run behind gluetun (VPN) using its network.
+Watchtower auto-updates images, so a recent image update is a possible cause of a new failure.
+
+Scheduled jobs: a nightly backup at 2 AM (backup.timer) stops Nextcloud for about 10 minutes.
+
+Preferences: step-by-step instructions, one command per code block.

@@ -1,0 +1,65 @@
+services:
+  # Read-only window into Docker: list containers, read logs and events.
+  # POST=0: it cannot start, stop, create or delete anything.
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: homelab-ai-doctor-socket-proxy
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - EVENTS=1
+      - INFO=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal
+
+  # Used ONLY after you approve a fix. Allows start/stop/restart/kill of a container and
+  # nothing else: CONTAINERS=0 blocks create, delete, exec and reading.
+  fix-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: homelab-ai-doctor-fix-proxy
+    restart: unless-stopped
+    environment:
+      - POST=1
+      - CONTAINERS=0
+      - ALLOW_START=1
+      - ALLOW_RESTARTS=1
+      - EVENTS=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal
+
+  doctor:
+    # Prebuilt image from GitHub Container Registry. If you use a fork, replace harambe3443 with your GitHub
+    # user or org that hosts the repo. To build from source instead, comment out
+    # "image:" and uncomment "build: .".
+    image: ghcr.io/harambe3443/homelab-ai-doctor:latest
+    # build: .
+    container_name: homelab-ai-doctor
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DOCKER_URL=http://socket-proxy:2375
+      - DOCKER_FIX_URL=http://fix-proxy:2375
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/data
+      - /mnt:/host/mnt:ro,rslave              # disk space + "is the drive mounted?" (WATCH_MOUNTS)
+      - /var/log:/host/var/log:ro             # kernel log via the systemd journal
+      - /var/lib/ai-diagnoser:/host/updater   # optional host helpers (see host/)
+      - /etc/os-release:/host/os-release:ro   # so the AI writes commands for your distro
+    depends_on:
+      - socket-proxy
+      - fix-proxy
+    networks:
+      - internal
+      - default
+    mem_limit: 256m
+
+networks:
+  internal:
+    internal: true   # the socket proxies have no internet or LAN access

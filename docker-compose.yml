@@ -83,10 +83,24 @@ services:
       - internal
       - default
     mem_limit: 256m
-    # Hardening: no Linux capabilities except reading files it doesn't own (for disk and backup
-    # checks), and no way to gain privileges.
+    # Hardening: runs as user 10001 (see Dockerfile) with a read-only root filesystem. It only
+    # writes to ./data, /tmp (in memory) and the host-helper request folder.
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 100
+    # Reading the system journal as a non-root user needs the host's systemd-journal group.
+    # Set JOURNAL_GID in .env to its number:  getent group systemd-journal | cut -d: -f3
+    # (65534 = "nogroup" placeholder when unset: no extra access, the kernel-log check just reports
+    # it can't read the journal.)
+    group_add:
+      - "${JOURNAL_GID:-65534}"
     cap_drop:
       - ALL
+    # DAC_READ_SEARCH lets ROOT read files it doesn't own. A non-root user like this one does NOT get
+    # added capabilities (Docker doesn't make them effective for non-root processes), so for the
+    # journal and /mnt we rely on group membership (JOURNAL_GID) and normal file permissions instead.
+    # It stays listed so the container keeps working if you override `user: "0:0"`.
     cap_add:
       - DAC_READ_SEARCH
     security_opt:

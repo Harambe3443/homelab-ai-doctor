@@ -78,7 +78,16 @@ SETUP_NOTES_FILE = os.path.join(DATA_DIR, "setup-notes.txt")
 HOST_MNT = "/host/mnt"        # host /mnt, read-only
 HOST_LOG = "/host/var/log"    # host /var/log, read-only
 
-os.makedirs(REPORT_DIR, exist_ok=True)
+try:
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    if not os.access(DATA_DIR, os.W_OK):
+        raise PermissionError(DATA_DIR)
+except PermissionError:
+    sys.stderr.write(
+        f"\nERROR: can't write to {DATA_DIR}. The doctor runs as user 10001 (not root), so the data folder\n"
+        "must belong to it. On the server, in the folder with docker-compose.yml, run:\n\n"
+        "    sudo chown -R 10001:10001 data\n\nthen start it again.\n\n")
+    sys.exit(1)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("diagnoser")
 
@@ -2220,11 +2229,10 @@ def commands_loop():
             path = os.path.join(UPD_STATUS, f"cmd-{cid}.json")
             res = None
             if os.path.exists(path):
-                try:
-                    with open(path) as f:
-                        res = json.load(f)
-                    os.remove(path)
-                except (OSError, json.JSONDecodeError):
+                # Read only: status/ isn't writable by the doctor, and the host runner deletes old results.
+                # Each result is handled once because its id leaves _pending_cmds below.
+                res = read_json(path)
+                if res is None:
                     continue
             elif time.time() - started > 20 * 60:
                 res = {"error": "no result from the server after 20 minutes (is the command runner installed?)",

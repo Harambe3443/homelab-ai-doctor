@@ -36,8 +36,18 @@ fi
 
 command -v python3 >/dev/null || { echo "python3 is required (sudo apt install python3)"; exit 1; }
 
-install -d -m 755 "$BASE" "$BASE/status"
-install -d -m 700 "$BASE/requests"
+# The doctor container runs as UID/GID 10001 (not root). Give that GID access to the request and
+# status folders: requests group-writable (setgid, so new files keep the group), status group-readable.
+DOCTOR_GID=10001
+if ! getent group "$DOCTOR_GID" >/dev/null; then
+    groupadd --system --gid "$DOCTOR_GID" ai-doctor
+fi
+install -d -m 755 "$BASE"
+install -d -m 2750 -o root -g "$DOCTOR_GID" "$BASE/status"
+install -d -m 2770 -o root -g "$DOCTOR_GID" "$BASE/requests"
+chown root:"$DOCTOR_GID" "$BASE/status" "$BASE/requests"   # also fixes folders from older installs
+chmod 2750 "$BASE/status"
+chmod 2770 "$BASE/requests"
 install -d -m 700 "$SECRETS"
 
 set_pin() {
@@ -157,6 +167,14 @@ for req in sorted(glob.glob(REQ + "/cmd-*.json")):
         log(out[-20000:] + f"\n--- exit code {res.get('exit_code')} at {now()} ---")
     res["finished"] = now()
     write_result(cid, res)
+
+# The doctor can read but not delete results (status/ is read-only to it), so clean up old ones here.
+for old in glob.glob(ST + "/cmd-*.json"):
+    try:
+        if datetime.datetime.now().timestamp() - os.path.getmtime(old) > 86400:
+            os.remove(old)
+    except OSError:
+        pass
 EOF
 chmod 755 /usr/local/sbin/ai-diag-run-commands
 

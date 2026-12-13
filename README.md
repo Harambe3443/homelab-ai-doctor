@@ -138,7 +138,18 @@ openssl rand -hex 16
 nano .env
 ```
 
-5. Start it. The compose file uses the prebuilt image, **pinned to a version tag** (e.g.
+5. The doctor runs as user **10001**, not root, so give it the data folder. If you'd like kernel-log checks
+   (USB/disk/out-of-memory messages), also set `JOURNAL_GID` in `.env` to your `systemd-journal` group:
+
+```bash
+sudo chown -R 10001:10001 data
+```
+
+```bash
+getent group systemd-journal | cut -d: -f3
+```
+
+6. Start it. The compose file uses the prebuilt image, **pinned to a version tag** (e.g.
    `ghcr.io/harambe3443/homelab-ai-doctor:v1.0.0`). Keep it pinned rather than using `:latest`, especially if
    you run Watchtower or another auto-updater: a tool that can restart your containers and run approved
    commands shouldn't update itself unreviewed. Upgrade by changing the tag after reading the
@@ -148,13 +159,13 @@ nano .env
 docker compose up -d
 ```
 
-6. Check that it started:
+7. Check that it started:
 
 ```bash
 docker logs homelab-ai-doctor
 ```
 
-7. Try a health check (replace `YOURTOKEN`). It prints a link to the report:
+8. Try a health check (replace `YOURTOKEN`). It prints a link to the report:
 
 ```bash
 curl "http://localhost:8765/run?token=YOURTOKEN&mode=daily&notify=false"
@@ -293,6 +304,23 @@ All settings are in [`.env.example`](.env.example), with comments. The most usef
 > **If report links don't open on your phone but `curl http://SERVER_IP:8765/health` works on the server**,
 > your phone is probably sending local traffic through the VPN (an exit node, or another device sharing your
 > home subnet), or a firewall on the server only allows VPN traffic. Using the VPN address avoids both.
+
+## Upgrade notes
+
+### Upgrading to v1.0.0 from an earlier build
+1. **The container no longer runs as root.** It runs as UID/GID 10001 with a read-only root filesystem.
+   Give it your data folder (in the folder with `docker-compose.yml`): `sudo chown -R 10001:10001 data`.
+   If you skip this, it stops at startup and prints that command.
+2. **Re-run any host helpers you installed** (`host/install-updater.sh`, `host/install-command-runner.sh`).
+   They create a group with GID 10001 and make the request folder group-writable (2770) and the status
+   folder group-readable (2750). Your PIN and settings are kept.
+3. **Set `REPORT_ALLOW_FROM`** (e.g. `100.64.0.0/10`). With the command runner installed and no network
+   restriction, PIN commands are now refused.
+4. **Kernel-log checks need `JOURNAL_GID`** (see Quick start step 5), since a non-root user can't read the
+   journal otherwise.
+5. **The socket proxies changed** to `wollomatic/socket-proxy`. `docker compose pull && docker compose up -d`
+   replaces them; nothing to configure unless you want them unprivileged (`SOCKET_PROXY_USER`).
+6. **Pin the image to a version tag** (`:v1.0.0`) instead of `:latest`.
 
 ## Development
 

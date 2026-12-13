@@ -42,8 +42,18 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-install -d -m 755 "$BASE" "$BASE/status"
-install -d -m 700 "$BASE/requests"
+# The doctor container runs as UID/GID 10001 (not root). Give that GID access to the request and
+# status folders: requests group-writable (setgid, so new files keep the group), status group-readable.
+DOCTOR_GID=10001
+if ! getent group "$DOCTOR_GID" >/dev/null; then
+    groupadd --system --gid "$DOCTOR_GID" ai-doctor
+fi
+install -d -m 755 "$BASE"
+install -d -m 2750 -o root -g "$DOCTOR_GID" "$BASE/status"
+install -d -m 2770 -o root -g "$DOCTOR_GID" "$BASE/requests"
+chown root:"$DOCTOR_GID" "$BASE/status" "$BASE/requests"   # also fixes folders from older installs
+chmod 2750 "$BASE/status"
+chmod 2770 "$BASE/requests"
 
 # ------------------------------------------------------------------ scripts
 cat > /usr/local/sbin/ai-diag-update-check <<'EOF'

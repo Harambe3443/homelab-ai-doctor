@@ -19,6 +19,14 @@ you get an **Approve** button. Nothing changes on your server without your tap.
 
 > Uses the [Claude API](https://console.anthropic.com) (bring your own key). Not affiliated with Anthropic.
 
+<!--
+TODO(screenshots): add your own screenshots to docs/ and uncomment these lines.
+<p>
+  <img src="docs/notification.png" alt="A phone notification: jellyfin is down, with an Approve button" width="300">
+  <img src="docs/report-page.png" alt="A report page with the diagnosis, the proposed fix and the conversation" width="500">
+</p>
+-->
+
 ---
 
 ## How it works
@@ -340,6 +348,11 @@ for t in tests/test_*.py; do python -I "$t" || break; done
 ```
 
 The tests use fake Docker, Home Assistant and Claude endpoints, so they need no API key and no Docker.
+
+## Security
+
+Found a vulnerability? Please report it privately, see [SECURITY.md](SECURITY.md). Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer
 

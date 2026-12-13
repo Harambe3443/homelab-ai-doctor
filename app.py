@@ -64,6 +64,10 @@ MAX_DIAGNOSES_PER_HOUR = env_int("MAX_DIAGNOSES_PER_HOUR", 6)
 WATCH_MOUNTS = [m.strip() for m in env("WATCH_MOUNTS", "").split(",") if m.strip()]
 MAX_CLUE_CHARS = env_int("MAX_CLUE_CHARS", 60000)  # caps cost per run (~15k tokens)
 PORT = env_int("PORT", 8765)
+# Largest POST body accepted; bigger (or negative) Content-Length gets 413 before anything is read
+MAX_BODY_BYTES = env_int("MAX_BODY_BYTES", 1_000_000)
+# Seconds a client may stall while sending a request before the connection is dropped
+REQUEST_TIMEOUT = 30
 
 # "Uptime Kuma monitor name=container name" pairs, comma separated
 MONITOR_MAP = {}
@@ -2435,6 +2439,8 @@ def token_ok(qs, headers=None):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = REQUEST_TIMEOUT  # a slow or stalled client can't hold a thread forever
+
     def _send(self, code, body, ctype="text/plain; charset=utf-8"):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
@@ -2522,7 +2528,14 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(u.query)
         if self._page_blocked(u.path):
             return None
-        length = int(self.headers.get("Content-Length") or 0)
+        # Checked before any token check, so anyone who can reach the port gets here: never trust
+        # the length. Refuse bad ones without reading the body (HTTP/1.0, so the connection closes).
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, "bad length")
+        if length < 0 or length > MAX_BODY_BYTES:
+            return self._send(413, "body too large")
         raw = self.rfile.read(length) if length else b""
 
         if u.path.startswith("/ask/"):

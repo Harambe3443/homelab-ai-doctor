@@ -2,7 +2,7 @@ import os as _os, tempfile as _tf; _os.environ.setdefault("DATA_DIR", _tf.mkdtem
 import os, sys, json, threading, time, tempfile, types, queue
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 tmp=tempfile.mkdtemp()
-os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","DOCKER_URL":"http://127.0.0.1:23761",
+os.environ.update({"WEBHOOK_TOKEN":"tok-0123456789abcdef0123","ANTHROPIC_API_KEY":"x","DOCKER_URL":"http://127.0.0.1:23761",
  "DOCKER_FIX_URL":"http://127.0.0.1:1","PORT":"18767","WATCH_SETTLE_SECONDS":"1","ENABLE_FIXES":"false","WATCH_IGNORE":"nebula"})
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),".."))
 import app

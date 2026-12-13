@@ -2,6 +2,40 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-13
+
+Breaking changes to setup; read the README's **Upgrade notes** before updating.
+
+### Security
+- **One-time approval codes instead of a PIN.** The command runner now checks a 6-digit code from an
+  authenticator app (TOTP), verified on the host. Each code works once and only for about a minute, so a
+  code seen by a compromised container can't be reused later. The threat model explains what the code
+  doesn't protect: a compromised container could still swap the command at the moment you approve.
+- **Report pages need an allow list.** The doctor refuses to start with `REPORT_ALLOW_FROM` empty unless
+  `ALLOW_OPEN_REPORTS=true` is set on purpose. Report pages, approve buttons and chat stop working after
+  14 days (`REPORT_MAX_AGE_DAYS`).
+- **Hidden characters:** proposed commands containing anything but plain ASCII (bidi controls, zero-width
+  spaces, look-alike letters) are shown with each character spelled out as `⟨U+…⟩` and refused.
+- **Safer host runners:** request files are read without following links or blocking, must be regular files
+  under 64 KB, and directories or other odd entries are removed so systemd can't loop on them (a folder named
+  `reboot` could cause a reboot loop). The command log is root-only from creation (`umask 077`).
+- **Minimum webhook token length** of 20 characters, checked at startup.
+- **Connection cap:** at most `MAX_CONNECTIONS` (default 50) connections at once; extra ones are closed.
+- **TLS certificates checked by default** for Proxmox, TrueNAS, Unraid and Portainer; a failed check says
+  which `*_VERIFY_TLS` to set for a self-signed certificate.
+- **Telegram group chats** only accept messages from `TELEGRAM_USER_IDS`.
+- **MQTT TLS** (`MQTT_TLS`, `MQTT_CA_FILE`), with a warning when a password or the approve button is sent
+  unencrypted.
+- **Narrower mounts:** only `/var/log/journal` is mounted from `/var/log`.
+- **Supply chain:** every Python package is installed with a hash check (`requirements.in` →
+  `requirements.txt` via pip-compile), and the socket proxies are pinned by digest as well as tag.
+- **Docs:** `tailscale serve` now allows only the doctor's Docker gateway address instead of all of
+  `172.16.0.0/12`; secret redaction is described as best effort; `chmod 600 .env` and `chmod 700 data`.
+
+### Fixed
+- `/kuma` returns 400 for JSON that isn't an object instead of failing the request.
+- The image pinned in `docker-compose.yml` now always matches the newest release (checked by a test).
+
 ## [1.0.1] - 2026-12-12
 
 ### Security

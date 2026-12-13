@@ -78,7 +78,10 @@ cat > /usr/local/sbin/ai-diag-update-apply <<'EOF'
 # (new dependencies allowed, nothing removed) and keeps your existing config files.
 S=/var/lib/ai-diagnoser/status
 R=/var/lib/ai-diagnoser/requests
-rm -f "$R/upgrade"
+# The request folder is writable by the container: clear whatever is there (even a folder),
+# and stop if it cannot be cleared, so systemd does not run this again and again.
+rm -rf -- "$R/upgrade"
+if [ -e "$R/upgrade" ] || [ -L "$R/upgrade" ]; then echo "could not remove $R/upgrade" >&2; exit 1; fi
 export DEBIAN_FRONTEND=noninteractive
 start=$(date -Is)
 echo "$start" > "$S/apply-running.txt"
@@ -99,7 +102,10 @@ cat > /usr/local/sbin/ai-diag-reboot <<'EOF'
 # The ONE reboot command the diagnoser can trigger: reboot in 1 minute.
 S=/var/lib/ai-diagnoser/status
 R=/var/lib/ai-diagnoser/requests
-rm -f "$R/reboot"
+# The request folder is writable by the container: clear whatever is there (even a folder),
+# and stop if it cannot be cleared, so systemd does not run this again and again.
+rm -rf -- "$R/reboot"
+if [ -e "$R/reboot" ] || [ -L "$R/reboot" ]; then echo "could not remove $R/reboot" >&2; exit 1; fi
 date -Is > "$S/reboot-requested.txt"
 /sbin/shutdown -r +1 "Reboot approved from HomeLab AI Doctor"
 EOF
@@ -175,7 +181,7 @@ WantedBy=multi-user.target
 EOF
 
 # Clear any stale requests before arming the watchers
-rm -f "$BASE/requests/upgrade" "$BASE/requests/reboot"
+rm -rf -- "$BASE/requests/upgrade" "$BASE/requests/reboot"
 
 systemctl daemon-reload
 systemctl enable --now $UNITS

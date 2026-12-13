@@ -10,7 +10,7 @@ import time
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ.update({"WEBHOOK_TOKEN": "tok", "ANTHROPIC_API_KEY": "x", "PORT": "18772", "WATCH_DOCKER": "false",
+os.environ.update({"WEBHOOK_TOKEN": "tok-0123456789abcdef0123", "ANTHROPIC_API_KEY": "x", "PORT": "18772", "WATCH_DOCKER": "false",
                    "GLUETUN_WATCH": "false", "UPDATES_WATCH": "false", "DOCKER_URL": "http://127.0.0.1:1",
                    "DOCKER_FIX_URL": "http://127.0.0.1:1",
                    "MODEL_PRICES": "claude-test-1=1:2:0.1,broken-entry"})
@@ -52,7 +52,7 @@ for path in ("/r/abc", "/approve/abc?n=1"):
 for path in ("/ask/abc", "/approve-step/abc"):
     assert requests.post(B + path, data={"q": "x"}).status_code == 403
 assert requests.get(B + "/health").text == "ok"                       # not a report page
-assert requests.get(B + "/status?token=tok").status_code == 200       # token-protected, not affected
+assert requests.get(B + "/status?token=tok-0123456789abcdef0123").status_code == 200       # token-protected, not affected
 app.REPORT_ALLOW_FROM = []
 assert requests.get(B + "/r/nope").status_code == 404                 # empty list = allow (then 404)
 

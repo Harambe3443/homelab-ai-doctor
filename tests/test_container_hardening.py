@@ -32,13 +32,14 @@ for script in ("host/install-updater.sh", "host/install-command-runner.sh"):
 runner = re.search(r"cat > /usr/local/sbin/ai-diag-run-commands <<'EOF'\n(.*?)\nEOF\n",
                    read("host/install-command-runner.sh"), re.S).group(1)
 compile(runner, "runner", "exec")
-for must in ("pin_ok(", "recent_failures()", "len(script) > 8000", '"timeout", str(TIME_LIMIT)', "> 86400"):
+for must in ("code_ok(", "recent_failures()", "len(script) > 8000", '"timeout", str(TIME_LIMIT)', "> 86400",
+             "os.umask(0o077)", "O_NOFOLLOW", "S_ISREG", "MAX_REQUEST_BYTES"):
     assert must in runner, must
 
 # the app reads command results without deleting them, and handles each once
 tmp = tempfile.mkdtemp()
 os.makedirs(tmp + "/upd/requests"); os.makedirs(tmp + "/upd/status")
-os.environ.update({"WEBHOOK_TOKEN": "tok", "ANTHROPIC_API_KEY": "x", "UPDATER_DIR": tmp + "/upd", "DATA_DIR": tmp})
+os.environ.update({"WEBHOOK_TOKEN": "tok-0123456789abcdef0123", "ANTHROPIC_API_KEY": "x", "UPDATER_DIR": tmp + "/upd", "DATA_DIR": tmp})
 sys.path.insert(0, ROOT)
 import app  # noqa: E402
 

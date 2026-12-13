@@ -7,16 +7,26 @@ RT="/tmp/rt"; shutil.rmtree(RT, ignore_errors=True)
 for d in ("base/requests","base/status","etc","data/r"): os.makedirs(os.path.join(RT,d))
 _src=open(os.path.join(HERE,"..","host","install-command-runner.sh")).read()
 _runner=re.search(r"cat > /usr/local/sbin/ai-diag-run-commands <<'EOF'\n(.*?)\nEOF\n", _src, re.S).group(1)
-_runner=(_runner.replace('BASE = "/var/lib/ai-diagnoser"','BASE = "/tmp/rt/base"').replace('"/etc/ai-diagnoser/','"/tmp/rt/etc/')
+_runner=(_runner.replace('BASE = "/var/lib/ai-diagnoser"','BASE = "/tmp/rt/base"').replace('SECRETS_DIR = "/etc/ai-diagnoser"','SECRETS_DIR = "/tmp/rt/etc"')
          .replace('LOG = "/var/log/ai-diagnoser-commands.log"','LOG = "/tmp/rt/cmd.log"')
          .replace("MAX_FAILS, LOCK_SECONDS, TIME_LIMIT = 5, 3600, 600","MAX_FAILS, LOCK_SECONDS, TIME_LIMIT = 5, 3600, 3").replace('cwd="/root"','cwd="/tmp"'))
 open(RT+"/runner.py","w").write(_runner)
-_pin=re.search(r"PIN=\"\$p1\" python3 - <<'PY'\n(.*?)\nPY", _src, re.S).group(1).replace("/etc/ai-diagnoser/","/tmp/rt/etc/")
-subprocess.run([sys.executable,"-I","-c",_pin],env={**os.environ,"PIN":"246810"},check=True)
+# enroll an authenticator secret the way the installer does, then make codes like a phone app would
+_uri=subprocess.run([sys.executable,"-I",RT+"/runner.py","--enroll"],capture_output=True,text=True,check=True).stdout
+import base64, hashlib, hmac
+_s=re.search(r"secret=([A-Z2-7]+)",_uri).group(1); _key=base64.b32decode(_s+"="*(-len(_s)%8))
+def totp(step=None):
+    step=int(time.time())//30 if step is None else step
+    mac=hmac.new(_key,struct.pack(">Q",step),hashlib.sha1).digest(); o=mac[-1]&15
+    return "%06d"%((struct.unpack(">I",mac[o:o+4])[0]&0x7FFFFFFF)%1000000)
+def fresh_code():
+    """A code that hasn't been used: in real life you'd wait for the next one; here forget the last use."""
+    if os.path.exists(RT+"/etc/totp-used.json"): os.remove(RT+"/etc/totp-used.json")
+    return totp()
 upd=RT+"/base"; tmp=RT+"/data"; os.makedirs(tmp+"/r", exist_ok=True)
 for f in glob.glob(tmp+"/r/*")+glob.glob(RT+"/base/status/*")+glob.glob(RT+"/base/requests/*")+[RT+"/etc/pin-failures.json",RT+"/cmd.log"]:
     if os.path.exists(f): os.remove(f)
-os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","UPDATER_DIR":upd,"REPORT_ALLOW_FROM":"127.0.0.0/8","PORT":"18770","REPORT_BASE_URL":"http://127.0.0.1:18770",
+os.environ.update({"WEBHOOK_TOKEN":"tok-0123456789abcdef0123","ANTHROPIC_API_KEY":"x","UPDATER_DIR":upd,"REPORT_ALLOW_FROM":"127.0.0.0/8","PORT":"18770","REPORT_BASE_URL":"http://127.0.0.1:18770",
   "DOCKER_URL":"http://127.0.0.1:23781","DOCKER_FIX_URL":"http://127.0.0.1:23782","WATCH_DOCKER":"false","GLUETUN_WATCH":"false","UPDATES_WATCH":"false"})
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),".."))
 import app
@@ -71,22 +81,23 @@ assert sent[-1][0]=="💬 Claude replied — needs your approval"
 page=requests.get(B+f"/r/{rid}").text
 assert "Run this command" in page and "&lt;b&gt;mounting" in page and "<b>mounting" not in page and "inputmode='numeric'" in page
 # 2 missing/bad-format pin -> refused, nothing written
-r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":""}); assert r.status_code==409 and "PIN" in r.text
+r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":""}); assert r.status_code==409 and "6-digit code" in r.text
 assert not glob.glob(upd+"/requests/cmd-*")
-# 3 wrong PIN -> request written, host refuses, proposal back to pending
-r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":"111111"}); assert r.status_code==200
+# 3 wrong code -> request written, host refuses, proposal back to pending
+r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":"%06d"%((int(totp())+500000)%1000000)}); assert r.status_code==200
 assert len(glob.glob(upd+"/requests/cmd-*.json"))==1; runner()
 wait(lambda: app.load_report(rid)["thread"][1]["proposal"]["status"]=="pending" and app.load_report(rid)["thread"][-1]["role"]=="result")
-assert sent[-1][0]=="🔒 Command not run" and "wrong PIN" in sent[-1][1]
-assert "wrong PIN" in open(RT+"/cmd.log").read() and "mount -a" not in open(RT+"/cmd.log").read()
-# 4 right PIN -> runs on 'host', output attached, Claude auto-reviews
+assert sent[-1][0]=="🔒 Command not run" and "wrong code" in sent[-1][1]
+assert "wrong or reused code" in open(RT+"/cmd.log").read() and "mount -a" not in open(RT+"/cmd.log").read()
+# 4 right code -> runs on 'host', output attached, Claude auto-reviews
 replies.append("SUMMARY: Drive is back\nFIX: restart jellyfin\n\nThe mount worked. Restart Jellyfin so it sees the library.")
 th=app.load_report(rid)["thread"]; prop=th[1]["proposal"]
 app.load_report(rid)["thread"][1]["proposal"]["script"]
 # swap the script for something harmless that runs here (the approved one is what gets sent)
 rec=app.load_report(rid); rec["thread"][1]["proposal"]["script"]="echo hello-from-host; echo oops >&2; exit 3"; app.write_report(rec)
-r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":"246810"}); assert "Sent to the server" in r.text
-r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":"246810"}); assert r.status_code==409  # no double-run
+code=fresh_code()
+r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":code}); assert "Sent to the server" in r.text
+r=requests.post(B+f"/approve-step/{rid}",data={"i":"1","n":prop["nonce"],"pin":code}); assert r.status_code==409  # no double-run
 runner()
 wait(lambda: len(app.load_report(rid)["thread"])>=5 and not app.load_report(rid)["thread"][-1].get("pending"))
 th=app.load_report(rid)["thread"]
@@ -95,7 +106,7 @@ assert th[1]["proposal"]["status"]=="failed"
 assert "hello-from-host" in seen[-1], "Claude must see the output"
 assert any(t[0]=="❌ Command finished" for t in sent)
 assert "hello-from-host" in open(RT+"/cmd.log").read()
-# 5 Claude's follow-up container fix -> approve (no PIN) -> restarts
+# 5 Claude's follow-up container fix -> approve (no code) -> restarts
 last=len(th)-1; p2=th[last]["proposal"]; assert p2 and p2["containers"]==["jellyfin"]
 r=requests.post(B+f"/approve-step/{rid}",data={"i":str(last),"n":p2["nonce"]}); assert r.status_code==200, r.text
 assert posts and "/containers/jellyfin/restart" in posts[-1]
@@ -104,13 +115,19 @@ replies.append("SUMMARY: s\nFIX: command\n\n```command\nsleep 10\n```\nx")
 replies.append("SUMMARY: It timed out\nFIX: none\n\nok")
 requests.post(B+f"/ask/{rid}",data={"q":"wait a bit"}); wait(lambda: not app.load_report(rid)["thread"][-1].get("pending"))
 th=app.load_report(rid)["thread"]; li=len(th)-1; p3=th[li]["proposal"]
-requests.post(B+f"/approve-step/{rid}",data={"i":str(li),"n":p3["nonce"],"pin":"246810"}); runner()
+requests.post(B+f"/approve-step/{rid}",data={"i":str(li),"n":p3["nonce"],"pin":fresh_code()}); runner()
 wait(lambda: any(t.get("error","")and "timed out" in t.get("error","") for t in app.load_report(rid)["thread"] if t["role"]=="result"))
-# 7 lockout after 5 wrong PINs
+# 7 a code works once: replaying the one just used is refused
+used=totp(json.load(open(RT+"/etc/totp-used.json"))["last_step"])
+open(upd+"/requests/cmd-r.json","w").write(json.dumps({"id":"r","code":used,"script":"echo replayed"}))
+runner(); assert "wrong code" in json.load(open(upd+"/status/cmd-r.json"))["error"]
+assert "replayed" not in open(RT+"/cmd.log").read()
+os.remove(RT+"/etc/pin-failures.json")
+# 7b lockout after 5 wrong codes, even for a right one
 for k in range(5):
-    open(upd+f"/requests/cmd-x{k}.json","w").write(json.dumps({"id":f"x{k}","pin":"000000","script":"echo no"}))
+    open(upd+f"/requests/cmd-x{k}.json","w").write(json.dumps({"id":f"x{k}","code":"%06d"%((int(totp())+k+1)*7919%1000000),"script":"echo no"}))
 runner()
-open(upd+"/requests/cmd-y.json","w").write(json.dumps({"id":"y","pin":"246810","script":"echo should-not-run"}))
+open(upd+"/requests/cmd-y.json","w").write(json.dumps({"id":"y","code":fresh_code(),"script":"echo should-not-run"}))
 runner(); assert "locked" in json.load(open(upd+"/status/cmd-y.json"))["error"]; assert "should-not-run" not in open(RT+"/cmd.log").read()
 # 8 danger warnings + parsing
 assert app.command_warnings("rm -rf /mnt/x; mkfs.ext4 /dev/sdb1") == ["deletes files recursively","formats or repartitions a disk"]

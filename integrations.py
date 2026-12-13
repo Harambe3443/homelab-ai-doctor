@@ -13,7 +13,7 @@ you run. They fall into five groups:
               a two-way Telegram bot, and Home Assistant via MQTT discovery
   Safer fixes don't restart Jellyfin/Emby/Plex while someone is watching
   More fixes  recreate a compose stack (Portainer API, or plain compose/Dockge/Komodo through the
-              PIN-protected command runner) and roll back an image that broke after an update
+              code-protected command runner) and roll back an image that broke after an update
 
 All watchers report through one Tracker, which applies the same rules everywhere: confirm a
 problem before alerting, diagnose it once, remind after ONGOING_REMIND_HOURS, and say when it clears.
@@ -147,7 +147,11 @@ def checks_loop():
 
 def _http(method, url, headers=None, verify=True, timeout=15, **kw):
     """Every integration's HTTP call goes through here: same timeouts, TLS handling and errors."""
-    r = requests.request(method, url, headers=headers or {}, verify=verify, timeout=timeout, **kw)
+    try:
+        r = requests.request(method, url, headers=headers or {}, verify=verify, timeout=timeout, **kw)
+    except requests.exceptions.SSLError as e:
+        raise RuntimeError(f"TLS certificate check failed for {url}. If it uses a self-signed certificate, set "
+                           f"its *_VERIFY_TLS=false in .env (details: {e})") from e
     r.raise_for_status()
     return r.json() if r.content else None
 
@@ -346,7 +350,7 @@ def _shutdown_offer(rid):
         rec.setdefault("thread", []).append({
             "role": "claude", "time": core.now_local().isoformat(), "summary": "Shut down safely",
             "text": "If the power isn't coming back soon, shut the server down cleanly before the battery runs out. "
-                    "This needs the command runner (host/install-command-runner.sh) and your PIN.",
+                    "This needs the command runner (host/install-command-runner.sh) and an approval code.",
             "proposal": {"kind": "command", "script": 'shutdown -h +1 "UPS on battery: shutdown approved"',
                          "status": "pending", "nonce": secrets.token_urlsafe(16),
                          "expires": (core.now_local() + timedelta(hours=6)).isoformat(),
@@ -633,6 +637,18 @@ def apprise_notify(title, message, url=None, actions=None):
 # ------------------------------------------------------------------------ Telegram (two-way)
 TG_TOKEN = env("TELEGRAM_BOT_TOKEN", "")
 TG_CHAT = env("TELEGRAM_CHAT_ID", "")
+# Telegram user ids allowed to talk to Claude and approve fixes. Needed when TELEGRAM_CHAT_ID is a group
+# (group ids start with "-"): otherwise every member could chat on your API budget.
+TG_USERS = {u.strip() for u in env("TELEGRAM_USER_IDS", "").split(",") if u.strip()}
+
+
+def telegram_sender_ok(msg):
+    """Only the owner's chat, and in a group only the listed users."""
+    if str((msg.get("chat") or {}).get("id")) != str(TG_CHAT):
+        return False
+    if TG_USERS:
+        return str((msg.get("from") or {}).get("id")) in TG_USERS
+    return not str(TG_CHAT).startswith("-")  # a group with no TELEGRAM_USER_IDS: nobody
 TG_API = env("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/")
 _tg_map_lock = threading.Lock()
 
@@ -730,8 +746,8 @@ def telegram_loop():
 
 
 def telegram_handle(msg):
-    if str((msg.get("chat") or {}).get("id")) != str(TG_CHAT):
-        return  # only the owner's chat
+    if not telegram_sender_ok(msg):
+        return
     text = (msg.get("text") or "").strip()
     reply_to = str((msg.get("reply_to_message") or {}).get("message_id", ""))
     say = lambda t: tg("sendMessage", chat_id=TG_CHAT, text=t)  # noqa: E731
@@ -857,7 +873,7 @@ def _compose_cmd(info, services, extra=""):
 
 
 def plan_recreate(containers):
-    """How to recreate these containers: Portainer API (tap to approve) or a compose command (PIN)."""
+    """How to recreate these containers: Portainer API (tap to approve) or a compose command (approval code)."""
     infos = {c: _compose_info(c) for c in containers}
     projects = {i["project"] for i in infos.values()}
     if None in projects or not projects:
@@ -947,7 +963,7 @@ def plan_rollback(container):
 
 
 def plan_special(action, containers):
-    """recreate/rollback -> (plan, reason). plan kind: 'portainer' (tap) or 'command' (PIN)."""
+    """recreate/rollback -> (plan, reason). plan kind: 'portainer' (tap) or 'command' (approval code)."""
     try:
         if action == "recreate":
             return plan_recreate(containers)
@@ -964,6 +980,8 @@ MQTT_PORT = env_int("MQTT_PORT", 1883)
 MQTT_USER, MQTT_PASS = env("MQTT_USER", ""), env("MQTT_PASS", "")
 MQTT_PREFIX = env("MQTT_DISCOVERY_PREFIX", "homeassistant")
 MQTT_ALLOW_APPROVE = env_bool("MQTT_ALLOW_APPROVE", False)
+MQTT_TLS = env_bool("MQTT_TLS", False)
+MQTT_CA_FILE = env("MQTT_CA_FILE", "")  # path inside the container; empty = the system's trusted CAs
 
 
 def _node():
@@ -1065,6 +1083,13 @@ def mqtt_loop():
     client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2, client_id=_node())
     if MQTT_USER:
         client.username_pw_set(MQTT_USER, MQTT_PASS)
+    if MQTT_TLS:
+        client.tls_set(ca_certs=MQTT_CA_FILE or None)
+    elif MQTT_ALLOW_APPROVE or MQTT_USER:
+        exposed = " and ".join(w for w, on in (("your MQTT password", MQTT_USER), ("approve button presses",
+                                                                                   MQTT_ALLOW_APPROVE)) if on)
+        log.warning("MQTT is unencrypted (MQTT_TLS=false), so %s can be read by anyone watching your network. "
+                    "Set MQTT_TLS=true with your broker's TLS port (usually 8883).", exposed)
     client.will_set(f"{base}/availability", "offline", retain=True)
 
     def on_connect(c, userdata, flags, reason, props=None):
@@ -1102,6 +1127,9 @@ def start(app_module):
     global core
     core = app_module
     portainer_warning()
+    if TG_TOKEN and str(TG_CHAT).startswith("-") and not TG_USERS:
+        log.warning("TELEGRAM_CHAT_ID is a group but TELEGRAM_USER_IDS is empty, so messages from the group are "
+                    "ignored. List the user ids allowed to chat with Claude and approve fixes.")
     if ARR_INSTANCES:
         register("arr", 300, check_arr)
     if SCRUTINY_URL:

@@ -4,7 +4,7 @@ services:
   # other path (archive/export, exec, images, volumes, /info...) and every other method is refused,
   # and only the doctor container may connect.
   socket-proxy:
-    image: wollomatic/socket-proxy:1.14.0
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: homelab-ai-doctor-socket-proxy
     restart: unless-stopped
     # Root by default so it can open the Docker socket on any distro (it has no capabilities and a
@@ -31,7 +31,7 @@ services:
   # Used ONLY after you approve a fix. POST start/stop/restart/kill of a container and nothing
   # else: no reads, no create, delete or exec. Only the doctor container may connect.
   fix-proxy:
-    image: wollomatic/socket-proxy:1.14.0
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: homelab-ai-doctor-fix-proxy
     restart: unless-stopped
     user: "${SOCKET_PROXY_USER:-0:0}"
@@ -58,7 +58,7 @@ services:
     # "image:" and uncomment "build: .".
     # Pin a version tag (see the releases/CHANGELOG) rather than :latest, so an update never arrives
     # unreviewed, especially if you run Watchtower or another auto-updater. Update by changing the tag.
-    image: ghcr.io/harambe3443/homelab-ai-doctor:v1.0.0
+    image: ghcr.io/harambe3443/homelab-ai-doctor:v2.0.0
     # build: .
     container_name: homelab-ai-doctor
     restart: unless-stopped
@@ -72,8 +72,12 @@ services:
       - "${BIND_IP:-0.0.0.0}:8765:8765"
     volumes:
       - ./data:/data
-      - /mnt:/host/mnt:ro,rslave              # disk space + "is the drive mounted?" (WATCH_MOUNTS)
-      - /var/log:/host/var/log:ro             # kernel log via the systemd journal
+      # Disk space + "is the drive mounted?" (WATCH_MOUNTS). To expose less, mount only your drives,
+      # one line each, e.g.  - /mnt/media:/host/mnt/media:ro,rslave
+      - /mnt:/host/mnt:ro,rslave
+      # Kernel log (USB/disk/OOM messages) from the systemd journal; nothing else in /var/log.
+      # No systemd? Use  - /var/log:/host/var/log:ro  instead so kern.log can be read.
+      - /var/log/journal:/host/var/log/journal:ro
       - /var/lib/ai-diagnoser:/host/updater   # optional host helpers (see host/)
       - /etc/os-release:/host/os-release:ro   # so the AI writes commands for your distro
     depends_on:

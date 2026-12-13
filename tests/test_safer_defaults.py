@@ -9,8 +9,8 @@ import types
 
 tmp = tempfile.mkdtemp()
 os.makedirs(tmp + "/upd/requests"); os.makedirs(tmp + "/upd/status")
-os.environ.update({"WEBHOOK_TOKEN": "tok", "ANTHROPIC_API_KEY": "x", "UPDATER_DIR": tmp + "/upd",
-                   "BIND_IP": "", "REPORT_ALLOW_FROM": ""})
+os.environ.update({"WEBHOOK_TOKEN": "tok-0123456789abcdef0123", "ANTHROPIC_API_KEY": "x", "UPDATER_DIR": tmp + "/upd",
+                   "BIND_IP": "", "REPORT_ALLOW_FROM": "", "ALLOW_OPEN_REPORTS": "true"})
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import app  # noqa: E402
 
@@ -20,7 +20,7 @@ app.log.warning = lambda msg, *a: warnings.append(msg % a if a else msg)
 for name in ("scheduler", "commands_loop", "check_fix_proxy"):
     setattr(app, name, lambda *a, **k: None)
 app.INTEG.start = lambda *a: None
-app.ThreadingHTTPServer = lambda *a, **k: types.SimpleNamespace(serve_forever=lambda: None)
+app.CappedServer = lambda *a, **k: types.SimpleNamespace(serve_forever=lambda: None)
 
 
 def report_with_command():

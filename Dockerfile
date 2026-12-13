@@ -7,7 +7,7 @@ RUN groupadd --gid 10001 doctor && useradd --uid 10001 --gid 10001 --no-create-h
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 COPY app.py integrations.py util.py ./
 USER doctor
 EXPOSE 8765

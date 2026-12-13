@@ -9,7 +9,7 @@ code = open(os.path.join(ROOT, "app.py")).read() + open(os.path.join(ROOT, "inte
 services = dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|^networks:)", compose, re.S | re.M))
 read, fix = services["socket-proxy"], services["fix-proxy"]
 for svc in (read, fix):
-    assert re.search(r"image: wollomatic/socket-proxy:\d+\.\d+\.\d+\n", svc), "pin a version"
+    assert re.search(r"image: wollomatic/socket-proxy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\n", svc), "pin a version"
     assert "-allowfrom=homelab-ai-doctor" in svc and "read_only: true" in svc and "- ALL" in svc
     assert "tecnativa" not in svc
 

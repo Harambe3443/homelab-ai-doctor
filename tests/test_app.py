@@ -2,7 +2,7 @@ import os as _os, tempfile as _tf; _os.environ.setdefault("DATA_DIR", _tf.mkdtem
 import os, sys, json, struct, threading, time, tempfile, types
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 tmp = tempfile.mkdtemp()
-os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","DOCKER_URL":"http://127.0.0.1:23750","ENABLE_FIXES":"false","WATCH_MOUNTS":"/mnt/media,/mnt/cloud","PORT":"18765","REPORT_BASE_URL":"http://test"})
+os.environ.update({"WEBHOOK_TOKEN":"tok-0123456789abcdef0123","REPORT_ALLOW_FROM":"127.0.0.0/8","ANTHROPIC_API_KEY":"x","DOCKER_URL":"http://127.0.0.1:23750","ENABLE_FIXES":"false","WATCH_MOUNTS":"/mnt/media,/mnt/cloud","PORT":"18765","REPORT_BASE_URL":"http://test"})
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),".."))
 import app
 app.DATA_DIR=tmp; app.REPORT_DIR=os.path.join(tmp,"r"); os.makedirs(app.REPORT_DIR)
@@ -53,16 +53,16 @@ threading.Thread(target=app.main,daemon=True).start(); time.sleep(0.5)
 import requests
 B="http://127.0.0.1:18765"
 assert requests.post(B+"/kuma?token=bad",json={}).status_code==403
-r=requests.post(B+"/kuma?token=tok",json={"heartbeat":None,"monitor":None,"msg":"test"}); assert r.text=="test ok", r.text
-r=requests.post(B+"/kuma?token=tok",json={"heartbeat":{"status":1},"monitor":{"name":"Jellyfin"}}); assert "ignored" in r.text
-r=requests.post(B+"/kuma?token=tok",json={"heartbeat":{"status":0,"msg":"down"},"monitor":{"name":"Jellyfin"}}); assert r.status_code==202
-r=requests.post(B+"/kuma?token=tok",json={"heartbeat":{"status":0,"msg":"down"},"monitor":{"name":"Jellyfin"}}); assert "cooldown" in r.text or "already diagnosed" in r.text, r.text
+r=requests.post(B+"/kuma?token=tok-0123456789abcdef0123",json={"heartbeat":None,"monitor":None,"msg":"test"}); assert r.text=="test ok", r.text
+r=requests.post(B+"/kuma?token=tok-0123456789abcdef0123",json={"heartbeat":{"status":1},"monitor":{"name":"Jellyfin"}}); assert "ignored" in r.text
+r=requests.post(B+"/kuma?token=tok-0123456789abcdef0123",json={"heartbeat":{"status":0,"msg":"down"},"monitor":{"name":"Jellyfin"}}); assert r.status_code==202
+r=requests.post(B+"/kuma?token=tok-0123456789abcdef0123",json={"heartbeat":{"status":0,"msg":"down"},"monitor":{"name":"Jellyfin"}}); assert "cooldown" in r.text or "already diagnosed" in r.text, r.text
 time.sleep(1.5)
 assert sent[-1][0].startswith("🟠 Jellyfin is down") , sent
 rid=sent[-1][2].split("/r/")[1]
 page=requests.get(B+"/r/"+rid); assert page.status_code==200 and "OOM" in page.text
-r=requests.get(B+"/run?token=tok&mode=daily&notify=false"); assert r.status_code==200, r.text
+r=requests.get(B+"/run?token=tok-0123456789abcdef0123&mode=daily&notify=false"); assert r.status_code==200, r.text
 assert calls[-1][0]=="claude-haiku-5-5" and "restart_count=4" in calls[-1][1]
-r=requests.get(B+"/run?token=tok&mode=incident&target=jellyfin&notify=false"); assert r.status_code==200
+r=requests.get(B+"/run?token=tok-0123456789abcdef0123&mode=incident&target=jellyfin&notify=false"); assert r.status_code==200
 assert requests.get(B+"/health").text=="ok"
 print("\nALL TESTS PASSED; notifications:", sent)

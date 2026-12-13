@@ -1,7 +1,7 @@
 import os as _os, tempfile as _tf; _os.environ.setdefault("DATA_DIR", _tf.mkdtemp())
 import os, sys, json, time, tempfile, types
 tmp=tempfile.mkdtemp()
-os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","DAILY_BUDGET_USD":"0.50"})
+os.environ.update({"WEBHOOK_TOKEN":"tok-0123456789abcdef0123","ANTHROPIC_API_KEY":"x","DAILY_BUDGET_USD":"0.50"})
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),".."))
 import app
 app.DATA_DIR=tmp; app.SPEND_FILE=tmp+"/spend.json"

@@ -64,6 +64,11 @@ MAX_DIAGNOSES_PER_HOUR = env_int("MAX_DIAGNOSES_PER_HOUR", 6)
 WATCH_MOUNTS = [m.strip() for m in env("WATCH_MOUNTS", "").split(",") if m.strip()]
 MAX_CLUE_CHARS = env_int("MAX_CLUE_CHARS", 60000)  # caps cost per run (~15k tokens)
 PORT = env_int("PORT", 8765)
+# Refuse to start with a webhook token shorter than this (openssl rand -hex 16 gives 32)
+MIN_TOKEN_LEN = 20
+# At most this many connections are served at once; extra ones are closed right away, so slow
+# clients can't use up the container's threads (pids_limit is 100)
+MAX_CONNECTIONS = env_int("MAX_CONNECTIONS", 50)
 # Largest POST body accepted; bigger (or negative) Content-Length gets 413 before anything is read
 MAX_BODY_BYTES = env_int("MAX_BODY_BYTES", 1_000_000)
 # Seconds a client may stall while sending a request before the connection is dropped
@@ -80,7 +85,7 @@ DATA_DIR = os.environ.get("DATA_DIR", "/data")
 REPORT_DIR = os.path.join(DATA_DIR, "reports")
 SETUP_NOTES_FILE = os.path.join(DATA_DIR, "setup-notes.txt")
 HOST_MNT = "/host/mnt"        # host /mnt, read-only
-HOST_LOG = "/host/var/log"    # host /var/log, read-only
+HOST_LOG = "/host/var/log"    # host /var/log/journal is mounted under here, read-only
 
 try:
     os.makedirs(REPORT_DIR, exist_ok=True)
@@ -325,7 +330,9 @@ def disk_line(label, path):
 def host_disks():
     lines = []
     try:
-        lines.append(disk_line("/ (root, where /var/log lives)", HOST_LOG))
+        # only the journal is mounted from /var/log; fall back to a full /var/log mount if you added one
+        root_probe = os.path.join(HOST_LOG, "journal")
+        lines.append(disk_line("/ (root, where /var/log lives)", root_probe if os.path.isdir(root_probe) else HOST_LOG))
     except OSError as e:
         lines.append(f"/ (root): unreadable ({e})")
     try:
@@ -946,7 +953,7 @@ def save_report(title, severity, summary, body, clues, model, usage, proposal=No
                 rec.setdefault("thread", []).append({
                     "role": "claude", "time": now_local().isoformat(), "summary": f"{proposal['action']} proposed",
                     "text": f"Suggested fix: {proposal['action']} {', '.join(proposal['containers'])}. This runs on the "
-                            "server, so it needs your PIN.",
+                            "server, so it needs your authenticator code.",
                     "proposal": {**res, "status": "pending", "nonce": secrets.token_urlsafe(16),
                                  "expires": (now_local() + timedelta(hours=COMMAND_APPROVAL_HOURS)).isoformat()}})
                 proposal = None
@@ -968,12 +975,24 @@ def save_report(title, severity, summary, body, clues, model, usage, proposal=No
 
 
 def prune_reports(keep=200):
+    """Keep the newest `keep` reports and delete any untouched for REPORT_MAX_AGE_DAYS."""
     files = sorted(glob.glob(os.path.join(REPORT_DIR, "*.json")), key=os.path.getmtime)
-    for f in files[:-keep]:
+    cutoff = time.time() - REPORT_MAX_AGE_DAYS * 86400
+    for i, f in enumerate(files):
         try:
-            os.remove(f)
+            if i < len(files) - keep or os.path.getmtime(f) < cutoff:
+                os.remove(f)
         except OSError:
             pass
+
+
+def report_expired(rec):
+    """True when a report is older than REPORT_MAX_AGE_DAYS: its page and buttons stop working."""
+    try:
+        created = datetime.fromisoformat(rec.get("created", ""))
+    except (TypeError, ValueError):
+        return False
+    return now_local() - created > timedelta(days=REPORT_MAX_AGE_DAYS)
 
 
 SEVERITY_ICON = {"ok": "🟢", "minor": "🟡", "major": "🟠", "critical": "🔴"}
@@ -1947,8 +1966,8 @@ def updates_loop():
 # ---------------------------------------------------------------- conversations + approved commands
 # You can reply on any report ("try remounting the drive", "check the jellyfin config").
 # Claude re-checks the server and answers. It can propose a container restart (approve with a
-# tap) or a shell COMMAND that runs as root on the host. Commands need your PIN, which the HOST
-# checks (host/install-command-runner.sh); the container never sees the PIN hash.
+# tap) or a shell COMMAND that runs as root on the host. Commands need a one-time authenticator code,
+# which the HOST checks (host/install-command-runner.sh); the container never sees the secret.
 CHAT_MODEL = env("CHAT_MODEL", INCIDENT_MODEL)
 CHAT_MAX_PER_HOUR = env_int("CHAT_MAX_PER_HOUR", 20)
 COMMAND_APPROVAL_HOURS = env_float("COMMAND_APPROVAL_HOURS", 2)
@@ -1980,8 +1999,23 @@ DANGER_PATTERNS = [
 ]
 
 
+# Anything but printable ASCII, tab and newline: bidi controls, zero-width spaces, look-alike letters,
+# carriage returns. They can make a command run differently from how it reads, so it isn't run.
+HIDDEN_CHARS = re.compile(r"[^\x20-\x7e\t\n]")
+HIDDEN_CHARS_MSG = ("contains hidden or non-ASCII characters (shown as ⟨U+…⟩), which can make it run differently "
+                    "from how it reads, so it will not be run")
+
+
 def command_warnings(script):
-    return [msg for pat, msg in DANGER_PATTERNS if re.search(pat, script, re.I)]
+    found = [msg for pat, msg in DANGER_PATTERNS if re.search(pat, script, re.I)]
+    if HIDDEN_CHARS.search(script):
+        found.insert(0, HIDDEN_CHARS_MSG)
+    return found
+
+
+def visible_script(script):
+    """The command with every hidden or non-ASCII character spelled out, so what you read is what runs."""
+    return HIDDEN_CHARS.sub(lambda m: f"⟨U+{ord(m.group()):04X}⟩", script)
 
 
 CHAT_PROMPT = """You are helping the owner of a home server fix a problem through a conversation on a
@@ -2155,11 +2189,14 @@ def approve_step(rid, idx, nonce, pin):
                 return False, "The command runner isn't installed on the server (host/install-command-runner.sh)."
             if not network_restricted():
                 return False, COMMANDS_NEED_RESTRICTION
-            if not re.fullmatch(r"\d{6,12}", pin or ""):
-                return False, "Enter your approval PIN (6–12 digits)."
+            if HIDDEN_CHARS.search(prop["script"]):
+                return False, ("Not run: this command " + HIDDEN_CHARS_MSG + ". Ask Claude for a version in plain "
+                               "ASCII.")
+            if not re.fullmatch(r"\d{6}", pin or ""):
+                return False, "Enter the 6-digit code from your authenticator app."
             cid = secrets.token_urlsafe(10).replace("-", "a").replace("_", "b")
             req = os.path.join(UPD_REQUESTS, f"cmd-{cid}.json")
-            atomic_write_json(req, {"id": cid, "pin": pin, "script": prop["script"]})
+            atomic_write_json(req, {"id": cid, "code": pin, "script": prop["script"]})
             prop.update(status="running", cmd_id=cid, approved_at=now_local().isoformat())
             write_report(rec)
             with _pending_cmds_lock:
@@ -2246,13 +2283,13 @@ def commands_loop():
             with _pending_cmds_lock:
                 _pending_cmds.pop(cid, None)
             err = res.get("error")
-            wrong_pin = err in ("wrong PIN",) or (err or "").startswith("locked")
+            wrong_pin = (err or "").startswith(("wrong code", "wrong PIN", "locked"))
             ok = not err and res.get("exit_code") == 0
             with _report_lock:
                 rec = load_report(rid)
                 prop = rec["thread"][idx]["proposal"]
                 if wrong_pin:
-                    prop["status"] = "pending"  # let you try the PIN again
+                    prop["status"] = "pending"  # let you try another code
                     prop.pop("cmd_id", None)
                 else:
                     prop["status"] = "done" if ok else "failed"
@@ -2328,13 +2365,14 @@ def thread_html(rec):
             if p and p.get("kind") == "command":
                 # re-check at display time so proposals saved before new patterns were added get them too
                 warn = "".join(f"<div class='warn'>⚠️ This command {esc(w)}.</div>" for w in command_warnings(p["script"]))
-                block = f"<div class='fix'><div>Proposed command (runs as <b>root</b> on the server):</div><pre>{esc(p['script'])}</pre>{warn}"
+                block = f"<div class='fix'><div>Proposed command (runs as <b>root</b> on the server):</div><pre>{esc(visible_script(p['script']))}</pre>{warn}"
                 if p["status"] == "pending":
                     block += (f"<form method='post' action='/approve-step/{esc(rec['id'])}'>"
                               f"<input type='hidden' name='i' value='{i}'><input type='hidden' name='n' value='{esc(p['nonce'])}'>"
                               f"<div class='readme'>Read every line. Warnings are hints, not a safety filter. "
                               f"Logs can contain text written by outsiders.</div>"
-                              f"<input name='pin' type='password' inputmode='numeric' autocomplete='off' placeholder='Approval PIN'>"
+                              f"<input name='pin' type='password' inputmode='numeric' autocomplete='one-time-code' "
+                              f"maxlength='6' placeholder='6-digit authenticator code'>"
                               f"<p><button type='submit'>Run this command</button></p></form>")
                 else:
                     block += f"<div class='meta'>Status: <b>{esc(p['status'])}</b></div>"
@@ -2393,6 +2431,11 @@ for _net in (env("REPORT_ALLOW_FROM", "") or "").split(","):
         except ValueError:
             log.error("REPORT_ALLOW_FROM: %r isn't a valid network, ignoring it", _net.strip())
 PAGE_PATHS = ("/r/", "/approve/", "/approve-step/", "/ask/")
+# Report pages carry approve buttons and raw diagnostics, so the doctor won't start with them open to
+# everyone unless you say so on purpose.
+ALLOW_OPEN_REPORTS = env_bool("ALLOW_OPEN_REPORTS", False)
+# Report pages (and their approve buttons) stop working after this many days
+REPORT_MAX_AGE_DAYS = env_int("REPORT_MAX_AGE_DAYS", 14)
 
 
 BIND_IP = env_str("BIND_IP")
@@ -2403,7 +2446,7 @@ COMMANDS_NEED_RESTRICTION = (
 
 
 def network_restricted():
-    """True when report pages (which carry PIN-approved commands) aren't open to everyone."""
+    """True when report pages (which carry code-approved commands) aren't open to everyone."""
     return bool(BIND_IP or REPORT_ALLOW_FROM)
 
 
@@ -2484,6 +2527,11 @@ class Handler(BaseHTTPRequestHandler):
             self._html(403, simple_page("Not allowed", "This page can only be opened from an allowed network "
                                         "(REPORT_ALLOW_FROM). Connect to your VPN and try again."))
             return True
+        if path.startswith(PAGE_PATHS):
+            rec = load_report(path.split("/", 2)[2])
+            if rec and report_expired(rec):  # page, approve buttons and chat all stop
+                self._html(410, simple_page("Expired", f"Reports expire after {REPORT_MAX_AGE_DAYS} days."))
+                return True
         return False
 
     def do_GET(self):
@@ -2609,6 +2657,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(raw or b"{}")
         except json.JSONDecodeError:
             return self._send(400, "bad json")
+        if not isinstance(payload, dict):
+            return self._send(400, "bad json: expected an object")
 
         hb = payload.get("heartbeat")
         mon = payload.get("monitor") or {}
@@ -2638,16 +2688,66 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(202, "diagnosing")
 
 
+class CappedServer(ThreadingHTTPServer):
+    """Serves at most MAX_CONNECTIONS at once; beyond that, new connections are closed right away
+    instead of each getting a thread."""
+    daemon_threads = True
+
+    def __init__(self, *a, **kw):
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            log.warning("Too many open connections (%d); dropping one from %s", MAX_CONNECTIONS, client_address[0])
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
+def startup_problems():
+    """Settings the doctor refuses to start with."""
+    problems = []
+    if WEBHOOK_TOKEN and len(WEBHOOK_TOKEN) < MIN_TOKEN_LEN:
+        problems.append(f"WEBHOOK_TOKEN is shorter than {MIN_TOKEN_LEN} characters. Make a new one with: "
+                        "openssl rand -hex 16")
+    if not REPORT_ALLOW_FROM and not ALLOW_OPEN_REPORTS:
+        problems.append("REPORT_ALLOW_FROM is empty, so anyone who can reach this server and gets a report link "
+                        "could approve fixes and chat on your API budget. Set it, e.g. REPORT_ALLOW_FROM=100.64.0.0/10 "
+                        "for Tailscale only (add your LAN like 100.64.0.0/10,192.168.1.0/24). To allow everyone on "
+                        "purpose, set ALLOW_OPEN_REPORTS=true.")
+    return problems
+
+
 def main():
     missing = [k for k, v in (("ANTHROPIC_API_KEY", ANTHROPIC_API_KEY), ("WEBHOOK_TOKEN", WEBHOOK_TOKEN),
                               ("HA_TOKEN or NTFY_URL", HA_TOKEN or NTFY_URL)) if not v]
     if missing:
         log.warning("Missing settings in .env: %s", ", ".join(missing))
+    problems = startup_problems()
+    for p in problems:
+        log.error("NOT STARTING: %s", p)
+    if problems:
+        sys.exit(1)
+    if not BIND_IP:
+        log.warning("Port %d is open on every network this server is on (BIND_IP is empty). Docker-published "
+                    "ports skip UFW/iptables rules, so a firewall won't block it; REPORT_ALLOW_FROM and the "
+                    "webhook token are what protect it.", PORT)
     threading.Thread(target=scheduler, daemon=True).start()
     if os.path.isdir(UPD_REQUESTS) and not network_restricted():
         log.warning("!" * 78)
         log.warning("SECURITY: the host command runner is installed, but report pages are reachable by anyone")
-        log.warning("on your network (BIND_IP and REPORT_ALLOW_FROM are empty). PIN-approved commands are")
+        log.warning("on your network (BIND_IP and REPORT_ALLOW_FROM are empty). Code-approved commands are")
         log.warning("REFUSED until you set REPORT_ALLOW_FROM (e.g. 100.64.0.0/10 for Tailscale only).")
         log.warning("!" * 78)
     check_fix_proxy()
@@ -2661,7 +2761,7 @@ def main():
     INTEG.start(sys.modules[__name__])
     log.info("AI diagnoser listening on :%d (incident model %s, daily model %s, fixes %s)",
              PORT, INCIDENT_MODEL, DAILY_MODEL, "on (approval required)" if ENABLE_FIXES else "off")
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    CappedServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 
 INTEG.core = sys.modules[__name__]

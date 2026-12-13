@@ -1,0 +1,7 @@
+# Direct dependencies. requirements.txt is generated from this file with hashes:
+#   pip-compile --generate-hashes --strip-extras requirements.in
+anthropic==2.18.0
+requests==2.34.2
+apprise==2.4.0
+paho-mqtt==2.2.0
+websocket-client==1.9.2

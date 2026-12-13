@@ -4,7 +4,7 @@ import os
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-os.environ.update({"WEBHOOK_TOKEN": "tok", "ANTHROPIC_API_KEY": "x"})
+os.environ.update({"WEBHOOK_TOKEN": "tok-0123456789abcdef0123", "ANTHROPIC_API_KEY": "x"})
 sys.path.insert(0, ROOT)
 import app  # noqa: E402
 
@@ -50,7 +50,7 @@ assert "disables or masks a system service" in html   # warnings recomputed at d
 
 readme = open(os.path.join(ROOT, "README.md")).read()
 section = readme[readme.index("## Threat model: what this can do to your server"):readme.index("## Quick start")]
-for must in ("The PIN gives root", "Logs are untrusted input", "Read proxy", "Fix proxy", "/var/log",
-             "/mnt", "capture your PIN"):
+for must in ("An approval code gives root", "Logs are untrusted input", "Read proxy", "Fix proxy",
+             "/var/log/journal", "/mnt", "can't be saved and reused later", "Hidden characters"):
     assert must in section, must
 print("ALL INJECTION-GUIDANCE TESTS PASSED")

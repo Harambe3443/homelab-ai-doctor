@@ -7,7 +7,7 @@ import threading
 import time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-os.environ.update({"WEBHOOK_TOKEN": "tok-ABC123", "ANTHROPIC_API_KEY": "x", "PORT": "18773", "WATCH_DOCKER": "false",
+os.environ.update({"WEBHOOK_TOKEN": "tok-ABC123-0123456789ab", "ANTHROPIC_API_KEY": "x", "PORT": "18773", "WATCH_DOCKER": "false", "REPORT_ALLOW_FROM": "127.0.0.0/8",
                    "GLUETUN_WATCH": "false", "UPDATES_WATCH": "false", "DOCKER_URL": "http://127.0.0.1:1",
                    "DOCKER_FIX_URL": "http://127.0.0.1:1"})
 sys.path.insert(0, ROOT)
@@ -19,7 +19,7 @@ app.notify = lambda *a, **k: None
 
 # safe_equal never raises
 assert app.safe_equal("abc", "abc") and not app.safe_equal("abc", "abd")
-assert not app.safe_equal("é", "tok-ABC123") and not app.safe_equal("tok-ABC123é", "tok-ABC123")
+assert not app.safe_equal("é", "tok-ABC123-0123456789ab") and not app.safe_equal("tok-ABC123-0123456789abé", "tok-ABC123-0123456789ab")
 assert not app.safe_equal(None, "x") and not app.safe_equal("x", None) and not app.safe_equal(b"x", "x")
 assert not app.safe_equal("\udcff", "x")   # lone surrogate from odd decoding
 
@@ -27,7 +27,7 @@ threading.Thread(target=app.main, daemon=True).start(); time.sleep(0.6)
 B = "http://127.0.0.1:18773"
 
 # query token: right, wrong, non-ASCII (used to raise TypeError and drop the connection)
-assert requests.get(B + "/status?token=tok-ABC123").status_code == 200
+assert requests.get(B + "/status?token=tok-ABC123-0123456789ab").status_code == 200
 assert requests.get(B + "/status?token=nope").status_code == 403
 assert requests.get(B + "/status?token=%C3%A9%E2%9C%93").status_code == 403
 assert requests.post(B + "/kuma?token=%F0%9F%94%91", json={}).status_code == 403
@@ -35,11 +35,11 @@ assert requests.post(B + "/alert?token=caf%C3%A9", json={}).status_code == 403
 
 # Authorization: Bearer (preferred)
 H = lambda t: {"Authorization": f"Bearer {t}"}  # noqa: E731
-assert requests.get(B + "/status", headers=H("tok-ABC123")).status_code == 200
-assert requests.get(B + "/status", headers={"Authorization": "bearer tok-ABC123"}).status_code == 200
+assert requests.get(B + "/status", headers=H("tok-ABC123-0123456789ab")).status_code == 200
+assert requests.get(B + "/status", headers={"Authorization": "bearer tok-ABC123-0123456789ab"}).status_code == 200
 assert requests.get(B + "/status", headers=H("wrong")).status_code == 403
 assert requests.get(B + "/status", headers={"Authorization": "Basic dG9rLUFCQzEyMw=="}).status_code == 403
-r = requests.post(B + "/kuma", headers=H("tok-ABC123"), json={"heartbeat": None, "monitor": None})
+r = requests.post(B + "/kuma", headers=H("tok-ABC123-0123456789ab"), json={"heartbeat": None, "monitor": None})
 assert r.status_code == 200 and r.text == "test ok"
 
 

@@ -7,7 +7,7 @@ import threading
 import time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-os.environ.update({"WEBHOOK_TOKEN": "tok-LIM123", "ANTHROPIC_API_KEY": "x", "PORT": "18774", "WATCH_DOCKER": "false",
+os.environ.update({"WEBHOOK_TOKEN": "tok-LIM123-0123456789ab", "ANTHROPIC_API_KEY": "x", "PORT": "18774", "WATCH_DOCKER": "false", "REPORT_ALLOW_FROM": "127.0.0.0/8",
                    "GLUETUN_WATCH": "false", "UPDATES_WATCH": "false", "DOCKER_URL": "http://127.0.0.1:1",
                    "DOCKER_FIX_URL": "http://127.0.0.1:1", "MAX_BODY_BYTES": "5000"})
 sys.path.insert(0, ROOT)
@@ -52,30 +52,30 @@ status, took = post("/alert", -999999)
 assert b" 413 " in status and took < 1.5, (status, took)
 
 # oversized: refused without reading (nothing was sent, so reading would block)
-status, took = post("/kuma?token=tok-LIM123", 5001)
+status, took = post("/kuma?token=tok-LIM123-0123456789ab", 5001)
 assert b" 413 " in status and took < 1.5, (status, took)
 status, took = post("/kuma", 10 ** 12)
 assert b" 413 " in status and took < 1.5, (status, took)
-r = requests.post(B + "/kuma?token=tok-LIM123", data=b"x" * 6000)
+r = requests.post(B + "/kuma?token=tok-LIM123-0123456789ab", data=b"x" * 6000)
 assert r.status_code == 413 and r.text == "body too large"
 
 # non-numeric: used to raise ValueError
 for bad in ("abc", "1e3", "12 34", "0x10"):
-    status, _ = post("/kuma?token=tok-LIM123", bad)
+    status, _ = post("/kuma?token=tok-LIM123-0123456789ab", bad)
     assert b" 400 " in status, (bad, status)
 r = requests.post(B + "/kuma", headers={"Content-Length": "zzz"}, data=b"")
 assert r.status_code == 400 and r.text == "bad length"
 
 # exactly at the limit is fine (reaches the token check), and normal Kuma requests still work
 r = requests.post(B + "/kuma?token=nope", data=b" " * 5000); assert r.status_code == 403
-r = requests.post(B + "/kuma?token=tok-LIM123", json={"heartbeat": None, "monitor": None})
+r = requests.post(B + "/kuma?token=tok-LIM123-0123456789ab", json={"heartbeat": None, "monitor": None})
 assert r.status_code == 200 and r.text == "test ok"
-r = requests.post(B + "/kuma", headers={"Authorization": "Bearer tok-LIM123"}, json={"heartbeat": None, "monitor": None})
+r = requests.post(B + "/kuma", headers={"Authorization": "Bearer tok-LIM123-0123456789ab"}, json={"heartbeat": None, "monitor": None})
 assert r.status_code == 200 and r.text == "test ok"
 
 # slow client: promises a body, never sends it; dropped after the timeout instead of holding a thread
 s = socket.create_connection(("127.0.0.1", 18774), timeout=10)
-s.sendall(b"POST /kuma?token=tok-LIM123 HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{")
+s.sendall(b"POST /kuma?token=tok-LIM123-0123456789ab HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{")
 t0 = time.time()
 while s.recv(4096):
     pass
@@ -100,14 +100,14 @@ def has_headers(r):
 rec = app.make_host_report("Disk filling", "minor", "summary", "body", "clues")
 checks = [
     requests.get(B + "/health"),                                               # 200 text
-    requests.get(B + "/status?token=tok-LIM123"),                              # 200 json
+    requests.get(B + "/status?token=tok-LIM123-0123456789ab"),                              # 200 json
     requests.get(B + "/status?token=nope"),                                    # 403
     requests.get(B + "/nope"),                                                 # 404
     requests.get(B + f"/r/{rec['id']}"),                                       # report page
     requests.get(B + "/r/doesnotexist"),                                       # 404 page
     requests.post(B + f"/ask/{rec['id']}", data={"q": ""}, allow_redirects=False),  # 303 redirect
     requests.post(B + "/kuma", headers={"Content-Length": "x"}, data=b""),     # 400
-    requests.post(B + "/kuma?token=tok-LIM123", data=b"x" * 6000),             # 413
+    requests.post(B + "/kuma?token=tok-LIM123-0123456789ab", data=b"x" * 6000),             # 413
     requests.put(B + "/health"),                                               # Python's own 501 page
 ]
 assert [r.status_code for r in checks] == [200, 200, 403, 404, 200, 404, 303, 400, 413, 501], \

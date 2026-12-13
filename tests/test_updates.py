@@ -2,7 +2,7 @@ import os as _os, tempfile as _tf; _os.environ.setdefault("DATA_DIR", _tf.mkdtem
 import os, sys, json, threading, time, tempfile, types
 tmp=tempfile.mkdtemp(); upd=os.path.join(tmp,"upd"); S=os.path.join(upd,"status"); R=os.path.join(upd,"requests")
 os.makedirs(S); os.makedirs(R)
-os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","UPDATER_DIR":upd,"PORT":"18769","REPORT_BASE_URL":"http://127.0.0.1:18769",
+os.environ.update({"WEBHOOK_TOKEN":"tok-0123456789abcdef0123","REPORT_ALLOW_FROM":"127.0.0.0/8","ANTHROPIC_API_KEY":"x","UPDATER_DIR":upd,"PORT":"18769","REPORT_BASE_URL":"http://127.0.0.1:18769",
                    "DOCKER_URL":"http://127.0.0.1:1","WATCH_DOCKER":"false","GLUETUN_WATCH":"false","UPDATES_WATCH":"false"})
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),".."))
 import app

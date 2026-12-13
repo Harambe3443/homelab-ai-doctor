@@ -16,7 +16,7 @@ tmp = tempfile.mkdtemp()
 F = "http://127.0.0.1:23791"
 os.makedirs(tmp + "/mnt/backups/restic/snapshots")
 os.environ.update({
-    "WEBHOOK_TOKEN": "tok", "ANTHROPIC_API_KEY": "x", "DATA_DIR": tmp, "PORT": "18771",
+    "WEBHOOK_TOKEN": "tok-0123456789abcdef0123", "REPORT_ALLOW_FROM": "127.0.0.0/8", "ANTHROPIC_API_KEY": "x", "DATA_DIR": tmp, "PORT": "18771",
     "REPORT_BASE_URL": "http://127.0.0.1:18771", "DOCKER_URL": F + "/docker", "DOCKER_FIX_URL": F + "/fix",
     "WATCH_DOCKER": "false", "GLUETUN_WATCH": "false", "UPDATES_WATCH": "false", "SERVER_NAME": "testbox",
     "ARR_INSTANCES": f"sonarr|{F}/sonarr|k1;prowlarr|{F}/prowlarr|k2",
@@ -282,9 +282,9 @@ a = I.parse_alert({"title": "Backup job", "message": "ok", "status": "up"}, "bes
 import requests  # noqa: E402
 threading.Thread(target=app.main, daemon=True).start(); time.sleep(0.8)
 assert requests.post("http://127.0.0.1:18771/alert?token=bad", json={}).status_code == 403
-assert requests.post("http://127.0.0.1:18771/alert?token=tok&source=x", data="[1]").status_code == 400
-assert requests.post("http://127.0.0.1:18771/alert?token=tok&source=healthchecks", json={"name": "nightly", "status": "down"}).status_code == 202
-assert "Open problems" in requests.get("http://127.0.0.1:18771/status?token=tok").text
+assert requests.post("http://127.0.0.1:18771/alert?token=tok-0123456789abcdef0123&source=x", data="[1]").status_code == 400
+assert requests.post("http://127.0.0.1:18771/alert?token=tok-0123456789abcdef0123&source=healthchecks", json={"name": "nightly", "status": "down"}).status_code == 202
+assert "Open problems" in requests.get("http://127.0.0.1:18771/status?token=tok-0123456789abcdef0123").text
 
 # 12. Media guard: restart of jellyfin waits while someone watches, then runs
 I.MEDIA_WAIT_HOURS = 0.01

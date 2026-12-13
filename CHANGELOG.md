@@ -2,6 +2,23 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-12
+
+### Security
+- **Request size limits:** a bad `Content-Length` is now refused before the body is read, and
+  before any token check. A non-number gets `400 bad length`; a negative value or one over
+  `MAX_BODY_BYTES` (default 1000000) gets `413 body too large`. Before, a huge value could use up
+  the container's memory, a negative one tied up a thread until the client disconnected, and a
+  non-number crashed the request.
+- **Slow-client timeout:** a client that stalls while sending a request is dropped after 30 seconds
+  instead of holding a thread.
+- **Security headers on every response:** `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `X-Content-Type-Options: nosniff` and a strict `Content-Security-Policy` (no scripts or outside
+  files; forms may only post back to the doctor). Report pages are unchanged.
+
+### Added
+- `MAX_BODY_BYTES` setting (in `.env.example`).
+
 ## [1.0.0] - 2026-12-12
 
 First versioned release. Pin `ghcr.io/harambe3443/homelab-ai-doctor:v1.0.0`; see the README's

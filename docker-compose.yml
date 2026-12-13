@@ -1,32 +1,52 @@
 services:
-  # Read-only window into Docker: list containers, read logs and events.
-  # POST=0: it cannot start, stop, create or delete anything.
+  # Read-only window into Docker (wollomatic/socket-proxy). GET only, and only the five paths the
+  # doctor uses: list containers, inspect one, its logs, its stats, and the event stream. Every
+  # other path (archive/export, exec, images, volumes, /info...) and every other method is refused,
+  # and only the doctor container may connect.
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    image: wollomatic/socket-proxy:1.14.0
     container_name: homelab-ai-doctor-socket-proxy
     restart: unless-stopped
-    environment:
-      - CONTAINERS=1
-      - EVENTS=1
-      - INFO=1
-      - POST=0
+    # Root by default so it can open the Docker socket on any distro (it has no capabilities and a
+    # read-only filesystem). To run it unprivileged instead, set in .env:
+    #   SOCKET_PROXY_USER=65534:<docker group id>     (find it with: getent group docker | cut -d: -f3)
+    user: "${SOCKET_PROXY_USER:-0:0}"
+    read_only: true
+    mem_limit: 64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - '-loglevel=info'
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=homelab-ai-doctor'
+      - '-allowGET=(/v1\.[0-9]{1,2})?/(containers/json|containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(json|logs|stats)|events)'
+      - '-shutdowngracetime=5'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - internal
 
-  # Used ONLY after you approve a fix. Allows start/stop/restart/kill of a container and
-  # nothing else: CONTAINERS=0 blocks create, delete, exec and reading.
+  # Used ONLY after you approve a fix. POST start/stop/restart/kill of a container and nothing
+  # else: no reads, no create, delete or exec. Only the doctor container may connect.
   fix-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    image: wollomatic/socket-proxy:1.14.0
     container_name: homelab-ai-doctor-fix-proxy
     restart: unless-stopped
-    environment:
-      - POST=1
-      - CONTAINERS=0
-      - ALLOW_START=1
-      - ALLOW_RESTARTS=1
-      - EVENTS=0
+    user: "${SOCKET_PROXY_USER:-0:0}"
+    read_only: true
+    mem_limit: 64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - '-loglevel=info'
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=homelab-ai-doctor'
+      - '-allowPOST=(/v1\.[0-9]{1,2})?/containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(start|stop|restart|kill)'
+      - '-shutdowngracetime=5'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:

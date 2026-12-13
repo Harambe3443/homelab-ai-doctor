@@ -37,8 +37,9 @@ Monitoring itself is free; it only uses the AI when something is actually wrong.
 
 | What | How it's limited |
 |---|---|
-| Reading Docker | Through a **read-only** socket proxy (no create, delete or exec) |
-| Restarting containers | A **second proxy** that only allows start/stop/restart, used only after you approve |
+| Reading Docker | Through a **read-only** socket proxy ([wollomatic/socket-proxy](https://github.com/wollomatic/socket-proxy)): GET only, and only `/containers/json`, `/containers/{id}/json`, `/containers/{id}/logs`, `/containers/{id}/stats` and `/events`. Archive/export, exec, images, volumes, `/info` and every other method are refused |
+| Restarting containers | A **second proxy** that allows only POST `/containers/{id}/start`, `stop`, `restart` and `kill`, with no reads, used only after you approve |
+| Who can use the proxies | Only the doctor container (`-allowfrom`), on an internal network with no internet or LAN access |
 | Approve links | Random, single-use, expire after 2 hours |
 | Shell commands (optional) | You see the exact command, with warnings for destructive ones. Needs your **PIN**, which the **host** checks against a hash the container can't read. 5 wrong PINs lock it for 1 hour. Every command is logged. Note: you type the PIN into the doctor's page, so it passes through the container on its way to the host. Keep the page on your LAN or VPN (see `BIND_IP`) |
 | System updates / reboot (optional) | The container can only drop an empty "go" file; the host runs one fixed command |
@@ -46,7 +47,7 @@ Monitoring itself is free; it only uses the AI when something is actually wrong.
 | Itself | It can never restart or stop its own containers |
 | Report links | A report's link is unguessable, but whoever has it can approve that report's container fixes and chat with Claude on your API budget (capped by `DAILY_BUDGET_USD`). Limit who can open them with `REPORT_ALLOW_FROM` (e.g. `100.64.0.0/10` for Tailscale only) and/or `BIND_IP` |
 | Untrusted log text | Logs can contain text chosen by outsiders (request paths, user agents…), and someone could try to plant instructions there. Claude is told to treat logs as evidence only. Your approval, the PIN and the ⚠️ warnings are the real safeguard: read proposed commands before running them |
-| The container | Runs with all Linux capabilities dropped except reading files, and can't gain privileges. Socket proxies are pinned to a known version |
+| The container | Runs with all Linux capabilities dropped except reading files, and can't gain privileges. Socket proxies are pinned to a known version and run read-only with no capabilities |
 
 Everything it sends to Claude is visible under **"Raw diagnostics sent to the AI"** on each report.
 

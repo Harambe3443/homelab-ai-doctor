@@ -1237,10 +1237,11 @@ def check_fix_proxy():
         return
     try:
         r = requests.get(DOCKER_FIX_URL + "/containers/json", timeout=5)
-        if r.status_code == 403:
-            log.info("Fix proxy is locked down correctly (start/restart only)")
+        if 400 <= r.status_code < 500:
+            log.info("Fix proxy is locked down correctly (start/restart only; reads refused with %s)", r.status_code)
         else:
-            log.error("Fix proxy answered %s to a container list; it should be 403. Check its settings.", r.status_code)
+            log.error("Fix proxy answered %s to a container list; it should refuse it (4xx). Check its settings.",
+                      r.status_code)
     except Exception as e:  # noqa: BLE001
         log.warning("Could not reach fix proxy: %s", e)
 

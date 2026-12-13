@@ -135,7 +135,7 @@ assert abs(app.request_cost("claude-sonnet-5-5", U(i=1200, o=300, cw=1800)) - 0.
 
 # ---------------------------------------------------------------- 6. deployment hardening
 compose = open(os.path.join(HERE, "..", "docker-compose.yml")).read()
-assert compose.count("tecnativa/docker-socket-proxy:v0.5.0") == 2 and ":latest" not in compose.split("doctor:")[0]
+assert compose.count("wollomatic/socket-proxy:1.14.0") == 2 and ":latest" not in compose.split("doctor:")[0]
 assert "cap_drop:" in compose and "- ALL" in compose and "no-new-privileges:true" in compose
 assert '"${BIND_IP:-0.0.0.0}:8765:8765"' in compose
 docker = open(os.path.join(HERE, "..", "Dockerfile")).read()

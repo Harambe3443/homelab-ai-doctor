@@ -40,7 +40,8 @@ class F(BaseHTTPRequestHandler):
 for port,h in ((23781,D),(23782,F)): threading.Thread(target=ThreadingHTTPServer(("127.0.0.1",port),h).serve_forever,daemon=True).start()
 
 replies=[]; seen=[]
-def fake(model,system,content):
+def fake(model,system,content,tool=None):
+    content = content if isinstance(content,str) else "\n".join(b["text"] for b in content)
     seen.append(content); return replies.pop(0), types.SimpleNamespace(input_tokens=10,output_tokens=5)
 app.ask_claude=fake
 sent=[]; app.notify=lambda t,m,u=None,actions=None: sent.append((t,m,u))

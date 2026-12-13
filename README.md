@@ -40,10 +40,13 @@ Monitoring itself is free; it only uses the AI when something is actually wrong.
 | Reading Docker | Through a **read-only** socket proxy (no create, delete or exec) |
 | Restarting containers | A **second proxy** that only allows start/stop/restart, used only after you approve |
 | Approve links | Random, single-use, expire after 2 hours |
-| Shell commands (optional) | You see the exact command, with warnings for destructive ones. Needs your **PIN**, which the **host** checks against a hash the container can't read. 5 wrong PINs lock it for 1 hour. Every command is logged |
+| Shell commands (optional) | You see the exact command, with warnings for destructive ones. Needs your **PIN**, which the **host** checks against a hash the container can't read. 5 wrong PINs lock it for 1 hour. Every command is logged. Note: you type the PIN into the doctor's page, so it passes through the container on its way to the host. Keep the page on your LAN or VPN (see `BIND_IP`) |
 | System updates / reboot (optional) | The container can only drop an empty "go" file; the host runs one fixed command |
 | Secrets in logs | Passwords, tokens and API keys are stripped before anything is sent to the AI |
 | Itself | It can never restart or stop its own containers |
+| Report links | A report's link is unguessable, but whoever has it can approve that report's container fixes and chat with Claude on your API budget (capped by `DAILY_BUDGET_USD`). Limit who can open them with `REPORT_ALLOW_FROM` (e.g. `100.64.0.0/10` for Tailscale only) and/or `BIND_IP` |
+| Untrusted log text | Logs can contain text chosen by outsiders (request paths, user agents…), and someone could try to plant instructions there. Claude is told to treat logs as evidence only. Your approval, the PIN and the ⚠️ warnings are the real safeguard: read proposed commands before running them |
+| The container | Runs with all Linux capabilities dropped except reading files, and can't gain privileges. Socket proxies are pinned to a known version |
 
 Everything it sends to Claude is visible under **"Raw diagnostics sent to the AI"** on each report.
 
@@ -181,6 +184,10 @@ Monitoring is free. AI calls (prices per million tokens at the time of writing):
 | Outage diagnosis | Sonnet | ~3–8¢ (depends on how many containers you run) |
 | Reply in a conversation | Sonnet | ~6¢ |
 
+The fixed instructions are cached between calls (and, in a conversation, the original report too),
+so follow-up messages and bursts of outages within a few minutes cost noticeably less. Repeated log
+lines are collapsed before sending, so diagnoses stay small even during crash loops.
+
 A quiet month is usually **$0.10–$0.30**. `DAILY_BUDGET_USD` (default $0.50) is a hard cap. When it's
 reached, monitoring and auto-fixes keep running, but AI calls pause until the next day. Set a monthly
 limit in the Anthropic console as well.
@@ -211,6 +218,11 @@ All settings are in [`.env.example`](.env.example), with comments. The most usef
 
 **Don't expose port 8765 to the internet.** Use your LAN, or a VPN such as Tailscale or WireGuard, to reach reports from your phone.
 
+> **Lock report pages to your VPN.** Set `REPORT_ALLOW_FROM=100.64.0.0/10` (all Tailscale addresses) so
+> only your own devices can open reports, approve fixes or chat. You can also set `BIND_IP` to the server's
+> Tailscale IP so the port only listens there, but then Docker must start after Tailscale at boot, or the
+> container fails to start (`REPORT_ALLOW_FROM` doesn't have that problem).
+>
 > **Tip: use your VPN address for `REPORT_BASE_URL`.** If you use Tailscale (or another VPN), set
 > `REPORT_BASE_URL` to the server's Tailscale IP (`tailscale ip -4`, e.g. `http://100.x.y.z:8765`) or
 > MagicDNS name instead of its LAN IP. Links in notifications then open from anywhere, on Wi-Fi or cellular,

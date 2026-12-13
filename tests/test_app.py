@@ -30,7 +30,7 @@ class D(BaseHTTPRequestHandler):
 threading.Thread(target=ThreadingHTTPServer(("127.0.0.1",23750),D).serve_forever,daemon=True).start()
 
 calls=[]
-def fake_claude(model, system, clues):
+def fake_claude(model, system, clues, tool=None):
     calls.append((model, clues))
     return "SUMMARY: Jellyfin was OOM-killed\nSEVERITY: major\n\n**What happened**\nOOM", types.SimpleNamespace(input_tokens=100,output_tokens=20)
 app.ask_claude=fake_claude

@@ -2,7 +2,7 @@ services:
   # Read-only window into Docker: list containers, read logs and events.
   # POST=0: it cannot start, stop, create or delete anything.
   socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy:v0.5.0
     container_name: homelab-ai-doctor-socket-proxy
     restart: unless-stopped
     environment:
@@ -18,7 +18,7 @@ services:
   # Used ONLY after you approve a fix. Allows start/stop/restart/kill of a container and
   # nothing else: CONTAINERS=0 blocks create, delete, exec and reading.
   fix-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy:v0.5.0
     container_name: homelab-ai-doctor-fix-proxy
     restart: unless-stopped
     environment:
@@ -45,7 +45,9 @@ services:
       - DOCKER_URL=http://socket-proxy:2375
       - DOCKER_FIX_URL=http://fix-proxy:2375
     ports:
-      - "8765:8765"
+      # Who can open report pages. Default is every interface; set BIND_IP in .env to your
+      # Tailscale/VPN IP (e.g. 100.64.0.5) so only devices on your VPN can reach it.
+      - "${BIND_IP:-0.0.0.0}:8765:8765"
     volumes:
       - ./data:/data
       - /mnt:/host/mnt:ro,rslave              # disk space + "is the drive mounted?" (WATCH_MOUNTS)
@@ -59,6 +61,14 @@ services:
       - internal
       - default
     mem_limit: 256m
+    # Hardening: no Linux capabilities except reading files it doesn't own (for disk and backup
+    # checks), and no way to gain privileges.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
 
 networks:
   internal:

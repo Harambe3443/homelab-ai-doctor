@@ -35,9 +35,12 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+from util import atomic_write_json, env_bool, env_float, env_int, read_json
+
 log = logging.getLogger("doctor.integrations")
 env = os.environ.get
 core = None  # the app module, set by start()
+ONGOING_REMIND_HOURS = env_float("ONGOING_REMIND_HOURS", 12)
 
 
 def _split(value, sep=";"):
@@ -45,7 +48,7 @@ def _split(value, sep=";"):
 
 
 def _verify(name):
-    return env(name, "true").lower() != "false"
+    return env_bool(name, True)
 
 
 def _norm(s):
@@ -85,7 +88,7 @@ class Tracker:
         if fails < confirm:
             return None
         sig = "|".join(sorted(re.sub(r"[\d:.T+\-]+", "#", p) for p in problems))
-        remind = float(env("ONGOING_REMIND_HOURS", "12")) * 3600
+        remind = ONGOING_REMIND_HOURS * 3600
         with self.lock:
             if sig == st["sig"] and now - st["t"] < remind:
                 return None
@@ -142,10 +145,15 @@ def checks_loop():
         time.sleep(5)
 
 
-def _get(url, headers=None, verify=True, timeout=15, **kw):
-    r = requests.get(url, headers=headers or {}, verify=verify, timeout=timeout, **kw)
+def _http(method, url, headers=None, verify=True, timeout=15, **kw):
+    """Every integration's HTTP call goes through here: same timeouts, TLS handling and errors."""
+    r = requests.request(method, url, headers=headers or {}, verify=verify, timeout=timeout, **kw)
     r.raise_for_status()
-    return r.json()
+    return r.json() if r.content else None
+
+
+def _get(url, headers=None, verify=True, timeout=15, **kw):
+    return _http("GET", url, headers, verify, timeout, **kw)
 
 
 def _container_for(name):
@@ -160,7 +168,7 @@ def _container_for(name):
 
 # ------------------------------------------------------------------------ *arr apps
 ARR_INSTANCES = _split(env("ARR_INSTANCES", ""))      # name|url|apikey;name|url|apikey
-ARR_WARNINGS = env("ARR_WARNINGS", "false").lower() == "true"
+ARR_WARNINGS = env_bool("ARR_WARNINGS", False)
 
 
 def arr_health(url, key):
@@ -292,10 +300,10 @@ def check_backups():
 
 # ------------------------------------------------------------------------ UPS via NUT
 NUT_HOST = env("NUT_HOST", "")
-NUT_PORT = int(env("NUT_PORT", "3493"))
+NUT_PORT = env_int("NUT_PORT", 3493)
 NUT_UPS = env("NUT_UPS", "ups")
 NUT_USER, NUT_PASS = env("NUT_USER", ""), env("NUT_PASS", "")
-NUT_OFFER_SHUTDOWN = env("NUT_OFFER_SHUTDOWN", "true").lower() == "true"
+NUT_OFFER_SHUTDOWN = env_bool("NUT_OFFER_SHUTDOWN", True)
 _ups = {"state": "OL", "rid": None}
 
 
@@ -378,9 +386,9 @@ def check_ups():
 # ------------------------------------------------------------------------ Speedtest Tracker
 SPEEDTEST_URL = env("SPEEDTEST_URL", "").rstrip("/")
 SPEEDTEST_TOKEN = env("SPEEDTEST_TOKEN", "")
-SPEEDTEST_MIN_DOWN = float(env("SPEEDTEST_MIN_DOWN_MBPS", "0"))
-SPEEDTEST_MIN_UP = float(env("SPEEDTEST_MIN_UP_MBPS", "0"))
-SPEEDTEST_BAD_IN_A_ROW = int(env("SPEEDTEST_BAD_RESULTS", "3"))
+SPEEDTEST_MIN_DOWN = env_float("SPEEDTEST_MIN_DOWN_MBPS", 0)
+SPEEDTEST_MIN_UP = env_float("SPEEDTEST_MIN_UP_MBPS", 0)
+SPEEDTEST_BAD_IN_A_ROW = env_int("SPEEDTEST_BAD_RESULTS", 3)
 _speed = {"seen": []}   # recent (id, bad_reason or None)
 
 
@@ -413,7 +421,7 @@ def check_speedtest():
 TAILSCALE_API_KEY = env("TAILSCALE_API_KEY", "")
 TAILSCALE_TAILNET = env("TAILSCALE_TAILNET", "-")
 TAILSCALE_DEVICES = [d.lower() for d in _split(env("TAILSCALE_DEVICES", ""), ",")]
-TAILSCALE_OFFLINE_MIN = float(env("TAILSCALE_OFFLINE_MINUTES", "15"))
+TAILSCALE_OFFLINE_MIN = env_float("TAILSCALE_OFFLINE_MINUTES", 15)
 TAILSCALE_API = env("TAILSCALE_API_URL", "https://api.tailscale.com").rstrip("/")
 
 
@@ -449,7 +457,7 @@ def check_tailscale():
 # ------------------------------------------------------------------------ Proxmox VE
 PVE_URL = env("PROXMOX_URL", "").rstrip("/")
 PVE_TOKEN = env("PROXMOX_TOKEN", "")   # user@realm!tokenid=secret
-PVE_STORAGE_PCT = float(env("PROXMOX_STORAGE_WARN_PERCENT", "90"))
+PVE_STORAGE_PCT = env_float("PROXMOX_STORAGE_WARN_PERCENT", 90)
 
 
 def pve(path):
@@ -539,10 +547,8 @@ _UNRAID_Q_MIN = "query { array { disks { name status temp } } }"
 
 
 def unraid_query(q):
-    r = requests.post(f"{UNRAID_URL}/graphql", json={"query": q}, timeout=15, verify=_verify("UNRAID_VERIFY_TLS"),
-                      headers={"x-api-key": UNRAID_API_KEY, "Content-Type": "application/json"})
-    r.raise_for_status()
-    return r.json()
+    return _http("POST", f"{UNRAID_URL}/graphql", {"x-api-key": UNRAID_API_KEY, "Content-Type": "application/json"},
+                 _verify("UNRAID_VERIFY_TLS"), json={"query": q})
 
 
 def check_unraid():
@@ -637,24 +643,16 @@ def _tg_map_file():
 
 def _tg_map(update=None):
     with _tg_map_lock:
-        try:
-            with open(_tg_map_file()) as f:
-                m = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            m = {}
+        m = read_json(_tg_map_file(), {}) or {}
         if update:
             m.update(update)
             m = dict(list(m.items())[-500:])
-            with open(_tg_map_file() + ".tmp", "w") as f:
-                json.dump(m, f)
-            os.replace(_tg_map_file() + ".tmp", _tg_map_file())
+            atomic_write_json(_tg_map_file(), m)
         return m
 
 
 def tg(method, **params):
-    r = requests.post(f"{TG_API}/bot{TG_TOKEN}/{method}", json=params, timeout=60)
-    r.raise_for_status()
-    return r.json().get("result")
+    return (_http("POST", f"{TG_API}/bot{TG_TOKEN}/{method}", timeout=60, json=params) or {}).get("result")
 
 
 def _esc(s):
@@ -759,7 +757,7 @@ def extra_notify(title, message, url=None, actions=None):
 
 # ======================================================================== media servers: don't interrupt viewers
 MEDIA_SERVERS = _split(env("MEDIA_SERVERS", ""))   # jellyfin|http://ip:8096|apikey|container;plex|http://...|token|plex
-MEDIA_WAIT_HOURS = float(env("MEDIA_WAIT_HOURS", "6"))
+MEDIA_WAIT_HOURS = env_float("MEDIA_WAIT_HOURS", 6)
 
 
 def active_streams(kind, url, token):
@@ -813,10 +811,8 @@ PORTAINER_API_KEY = env("PORTAINER_API_KEY", "")
 
 
 def portainer(method, path, **kw):
-    r = requests.request(method, PORTAINER_URL + path, headers={"X-API-Key": PORTAINER_API_KEY},
-                         verify=_verify("PORTAINER_VERIFY_TLS"), timeout=180, **kw)
-    r.raise_for_status()
-    return r.json() if r.content else None
+    return _http(method, PORTAINER_URL + path, {"X-API-Key": PORTAINER_API_KEY},
+                 _verify("PORTAINER_VERIFY_TLS"), timeout=180, **kw)
 
 
 def portainer_stack(project):
@@ -891,11 +887,7 @@ def _img_file():
 
 
 def image_history():
-    try:
-        with open(_img_file()) as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
+    return read_json(_img_file(), {}) or {}
 
 
 def record_images():
@@ -914,9 +906,7 @@ def record_images():
             if not hist or hist[-1]["id"] != iid:
                 hist.append({"id": iid, "ref": c.get("image"), "since": now})
                 h[c["name"]] = hist[-5:]
-        with open(_img_file() + ".tmp", "w") as f:
-            json.dump(h, f)
-        os.replace(_img_file() + ".tmp", _img_file())
+        atomic_write_json(_img_file(), h)
 
 
 def image_history_lines(names):
@@ -970,10 +960,10 @@ def plan_special(action, containers):
 
 # ======================================================================== Home Assistant via MQTT discovery
 MQTT_HOST = env("MQTT_HOST", "")
-MQTT_PORT = int(env("MQTT_PORT", "1883"))
+MQTT_PORT = env_int("MQTT_PORT", 1883)
 MQTT_USER, MQTT_PASS = env("MQTT_USER", ""), env("MQTT_PASS", "")
 MQTT_PREFIX = env("MQTT_DISCOVERY_PREFIX", "homeassistant")
-MQTT_ALLOW_APPROVE = env("MQTT_ALLOW_APPROVE", "false").lower() == "true"
+MQTT_ALLOW_APPROVE = env_bool("MQTT_ALLOW_APPROVE", False)
 
 
 def _node():
@@ -984,10 +974,8 @@ def pending_approvals():
     """Container fixes waiting for approval, newest first: (rid, idx or None, proposal)."""
     out = []
     for f in sorted(glob.glob(os.path.join(core.REPORT_DIR, "*.json")), key=os.path.getmtime, reverse=True)[:50]:
-        try:
-            with open(f) as fh:
-                rec = json.load(fh)
-        except (OSError, json.JSONDecodeError):
+        rec = read_json(f)
+        if not rec:
             continue
         cands = [(None, rec.get("fix"))] + [(i, t.get("proposal")) for i, t in enumerate(rec.get("thread", []))]
         for idx, p in cands:
@@ -1002,11 +990,7 @@ def ha_state():
     reports = sorted(glob.glob(os.path.join(core.REPORT_DIR, "*.json")), key=os.path.getmtime)
     last = {}
     if reports:
-        try:
-            with open(reports[-1]) as f:
-                last = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            pass
+        last = read_json(reports[-1], {}) or {}
     try:
         st = core.updates_status() or {}
     except Exception:  # noqa: BLE001

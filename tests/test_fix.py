@@ -37,7 +37,7 @@ for port,h in ((23751,R),(23752,F)):
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1",port),h).serve_forever,daemon=True).start()
 
 reply={"t":"SUMMARY: Jellyfin crashed\nSEVERITY: major\nFIX: start jellyfin\n\nbody"}
-app.ask_claude=lambda m,s,c:(reply["t"],types.SimpleNamespace(input_tokens=1,output_tokens=1))
+app.ask_claude=lambda m,s,c,tool=None:(reply["t"],types.SimpleNamespace(input_tokens=1,output_tokens=1))
 sent=[]; app.notify=lambda t,m,u=None,actions=None: sent.append((t,m,u,actions))
 threading.Thread(target=app.main,daemon=True).start(); time.sleep(0.5)
 import requests; B="http://127.0.0.1:18766"

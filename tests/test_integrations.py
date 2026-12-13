@@ -370,3 +370,13 @@ assert cfg["unique_id"] == f"{node}_spend_today" and cfg["device"]["identifiers"
 assert "state_topic" not in disc[f"homeassistant/button/{node}/run_check/config"]
 st = I.ha_state(); assert st["problem"] in ("ON", "OFF") and "pending_approvals" in st and "spend_today" in st
 print("ALL INTEGRATION TESTS PASSED")
+
+# Item 3: one-time Portainer warning at startup when a key is set
+_w = []
+_orig = I.log.warning
+I.log.warning = lambda msg, *a: _w.append(msg % a if a else msg)
+I.portainer_warning()
+assert len(_w) == 1 and "ALL the rights" in _w[0] and "non-admin" in _w[0]
+_w.clear(); _saved = I.PORTAINER_API_KEY; I.PORTAINER_API_KEY = ""; I.portainer_warning(); assert not _w
+I.PORTAINER_API_KEY = _saved; I.log.warning = _orig
+print("PORTAINER WARNING TEST PASSED")

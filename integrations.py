@@ -1090,9 +1090,18 @@ def mqtt_loop():
 
 
 # ======================================================================== start
+def portainer_warning():
+    """Logged once at startup: a Portainer key can do far more than the socket proxies allow."""
+    if PORTAINER_API_KEY:
+        log.warning("PORTAINER_API_KEY is set. It carries ALL the rights of its Portainer user; an admin key is "
+                    "effectively root on this host and bypasses the socket proxies. Use a dedicated non-admin "
+                    "Portainer user limited to the stacks you want redeployed, or remove the key.")
+
+
 def start(app_module):
     global core
     core = app_module
+    portainer_warning()
     if ARR_INSTANCES:
         register("arr", 300, check_arr)
     if SCRUTINY_URL:

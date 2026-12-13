@@ -173,6 +173,11 @@ and resolved alerts close the problem.
 |---|---|
 | Don't interrupt viewers | Approved restarts of Jellyfin, Emby or Plex wait until nobody is watching |
 | Recreate a stack | For containers stuck after their network container was recreated: one-tap Portainer redeploy, or a PIN-approved `docker compose` command for plain compose, Dockge, Komodo and similar |
+
+> ⚠️ **Portainer API keys carry that Portainer user's full rights.** An admin key is effectively root on
+> the host and goes around the socket proxies entirely. If you set `PORTAINER_API_KEY`, create a dedicated
+> **non-admin** Portainer user with access to only the stacks you want redeployed, or leave it empty
+> (recreates then use a PIN-approved `docker compose` command instead).
 | Roll back an update | Remembers each container's previous image; if something breaks right after an update, Claude can offer to put the old image back (PIN-approved) |
 
 ## Cost

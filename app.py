@@ -2438,8 +2438,24 @@ def token_ok(qs, headers=None):
     return safe_equal((qs.get("token") or [""])[0], WEBHOOK_TOKEN)
 
 
+SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",  # report URLs and tokens never leak to other sites
+    "X-Content-Type-Options": "nosniff",
+    # Pages are plain HTML + one inline <style>: no scripts, images or outside files, forms post here
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                               "frame-ancestors 'none'; base-uri 'none'",
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = REQUEST_TIMEOUT  # a slow or stalled client can't hold a thread forever
+
+    def end_headers(self):
+        # Every response goes through here: _send, _redirect and Python's own error pages
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        super().end_headers()
 
     def _send(self, code, body, ctype="text/plain; charset=utf-8"):
         b = body.encode() if isinstance(body, str) else body

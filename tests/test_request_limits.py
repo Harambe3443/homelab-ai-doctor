@@ -84,3 +84,37 @@ assert 1.5 < time.time() - t0 < 6, time.time() - t0
 
 assert requests.get(B + "/health").text == "ok"   # server still alive after all of the above
 print("ALL REQUEST LIMIT TESTS PASSED")
+
+# --- security headers on every response -------------------------------------------------------
+WANT = {"X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                                   "frame-ancestors 'none'; base-uri 'none'"}
+
+
+def has_headers(r):
+    for k, v in WANT.items():
+        assert r.headers.get(k) == v, (r.request.method, r.url, r.status_code, k, r.headers.get(k))
+    assert len([h for h in r.raw.headers.keys() if h.lower() == "content-security-policy"]) == 1
+
+
+rec = app.make_host_report("Disk filling", "minor", "summary", "body", "clues")
+checks = [
+    requests.get(B + "/health"),                                               # 200 text
+    requests.get(B + "/status?token=tok-LIM123"),                              # 200 json
+    requests.get(B + "/status?token=nope"),                                    # 403
+    requests.get(B + "/nope"),                                                 # 404
+    requests.get(B + f"/r/{rec['id']}"),                                       # report page
+    requests.get(B + "/r/doesnotexist"),                                       # 404 page
+    requests.post(B + f"/ask/{rec['id']}", data={"q": ""}, allow_redirects=False),  # 303 redirect
+    requests.post(B + "/kuma", headers={"Content-Length": "x"}, data=b""),     # 400
+    requests.post(B + "/kuma?token=tok-LIM123", data=b"x" * 6000),             # 413
+    requests.put(B + "/health"),                                               # Python's own 501 page
+]
+assert [r.status_code for r in checks] == [200, 200, 403, 404, 200, 404, 303, 400, 413, 501], \
+    [r.status_code for r in checks]
+for r in checks:
+    has_headers(r)
+page = checks[4].text
+assert "Disk filling" in page and "<script" not in page.lower() and "src=" not in page.lower()
+assert "<style>" in page                       # allowed by style-src 'unsafe-inline'
+print("ALL SECURITY HEADER TESTS PASSED")

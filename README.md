@@ -138,7 +138,11 @@ openssl rand -hex 16
 nano .env
 ```
 
-5. Start it. The compose file uses the prebuilt image; to build from source instead, switch it to `build: .`:
+5. Start it. The compose file uses the prebuilt image, **pinned to a version tag** (e.g.
+   `ghcr.io/harambe3443/homelab-ai-doctor:v1.0.0`). Keep it pinned rather than using `:latest`, especially if
+   you run Watchtower or another auto-updater: a tool that can restart your containers and run approved
+   commands shouldn't update itself unreviewed. Upgrade by changing the tag after reading the
+   [CHANGELOG](CHANGELOG.md). To build from source instead, switch it to `build: .`:
 
 ```bash
 docker compose up -d

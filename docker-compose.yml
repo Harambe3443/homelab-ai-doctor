@@ -56,7 +56,9 @@ services:
     # Prebuilt image from GitHub Container Registry. If you use a fork, replace harambe3443 with your GitHub
     # user or org that hosts the repo. To build from source instead, comment out
     # "image:" and uncomment "build: .".
-    image: ghcr.io/harambe3443/homelab-ai-doctor:latest
+    # Pin a version tag (see the releases/CHANGELOG) rather than :latest, so an update never arrives
+    # unreviewed, especially if you run Watchtower or another auto-updater. Update by changing the tag.
+    image: ghcr.io/harambe3443/homelab-ai-doctor:v1.0.0
     # build: .
     container_name: homelab-ai-doctor
     restart: unless-stopped

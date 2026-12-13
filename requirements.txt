@@ -1,5 +1,5 @@
-anthropic>=0.40
-requests>=2.31
-apprise>=1.7
-paho-mqtt>=2.0
-websocket-client>=1.7
+anthropic==2.18.0
+requests==2.34.2
+apprise==2.4.0
+paho-mqtt==2.2.0
+websocket-client==1.9.2

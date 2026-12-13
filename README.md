@@ -51,6 +51,46 @@ Monitoring itself is free; it only uses the AI when something is actually wrong.
 
 Everything it sends to Claude is visible under **"Raw diagnostics sent to the AI"** on each report.
 
+## Threat model: what this can do to your server
+
+Be clear-eyed about what you're installing. In short: **it watches everything, it can restart
+containers when you tap, and with the optional command runner, your PIN is a root password.**
+
+**Your approval is the security boundary.**
+- **The PIN gives root.** Approving a command with your PIN runs it as root on the host. Treat the PIN
+  like a root password and read every line before you approve.
+- **Logs are untrusted input to the AI.** Container logs, request paths, user agents, file names and
+  anything else programs print can be written by outsiders, and someone could plant text that tries to
+  talk Claude into proposing a harmful fix. Claude is told to treat logs as evidence only, and risky
+  commands get ⚠️ warnings, but **warnings are hints, not a safety filter**.
+
+**What each part can do**
+
+| Part | Access |
+|---|---|
+| Read proxy | GET on 5 Docker API paths: list/inspect containers, their logs and stats, events. That includes any secrets printed in any container's logs |
+| Fix proxy | POST start/stop/restart/kill on any container |
+| `./data` (read-write) | Reports, conversations, spend, settings state |
+| `/mnt` (read-only) | Disk usage, plus file names and dates for backup checks |
+| `/var/log` (read-only) | The system journal and logs |
+| `/var/lib/ai-diagnoser` (read-write) | Requests to the host helpers: install updates, reboot, run a PIN-approved command (the host checks the PIN) |
+| `.env` keys | Whatever each key allows: your Claude API budget (capped daily), Home Assistant (a long-lived token has full control of HA), Portainer (see the warning above), Proxmox/TrueNAS/Unraid/arr/Tailscale API keys, notification tokens |
+
+**If the doctor container itself were compromised**, an attacker could:
+- read everything above: logs, the journal, `/mnt` file names, and every key in `.env`
+- start, stop, restart or kill containers, request updates or a reboot, and spend your daily AI budget
+- **capture your PIN the next time you type it** (it passes through the container's page), then run
+  root commands
+- send you convincing fake notifications
+
+They **can't** use the PIN without it being typed, read the PIN hash (it's in `/etc/ai-diagnoser` on the
+host, never mounted), or use Docker beyond the two proxies' allow lists, unless a Portainer admin key
+is configured.
+
+**Reduce the risk:** set `REPORT_ALLOW_FROM=100.64.0.0/10` (Tailscale only), use HTTPS via
+`tailscale serve`, only install the command runner if you'll use it, give Portainer and other
+integrations limited keys, and keep the image pinned to a version you've reviewed.
+
 ## Quick start
 
 **Requirements:** Docker with Compose, a Claude API key, and either the

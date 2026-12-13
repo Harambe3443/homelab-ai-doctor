@@ -1954,6 +1954,16 @@ DANGER_PATTERNS = [
     (r"\bpasswd\b|\busermod\b|\buserdel\b|authorized_keys|sshd_config", "changes logins or SSH access"),
     (r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba)?sh", "runs a script straight from the internet"),
     (r"\bchmod\s+-R\b|\bchown\s+-R\b", "changes permissions recursively"),
+    (r"\bfind\b[^\n;|]*\s-delete\b", "deletes every file that find matches"),
+    (r"\bbase64\s+(-d|--decode)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b", "decodes hidden text and runs it as a script"),
+    (r"\b(python[0-9.]*|perl|ruby|node)\s+-[a-zA-Z]*[ce]\b", "runs inline code (python/perl/...), which can do anything"),
+    (r"\beval\b", "uses eval, which runs text as code"),
+    (r"\btee\s+(-a\s+)?/etc/|>>?\s*/etc/", "writes to system configuration in /etc"),
+    (r"\bcrontab\s+(-[er]\b|-\s*($|[;|&)])|[^-\s])|(\btee\s+(-a\s+)?|>>?\s*)(/etc/cron|/var/spool/cron)",
+     "changes scheduled jobs (cron)"),
+    (r"\bsystemctl\s+(disable|mask)\b", "disables or masks a system service"),
+    (r"\bdocker\s+(container\s+)?(run|create)\b[^\n]*(--privileged|(-v|--volume)[ =]/:|--mount\s+\S*source=/[,\s])",
+     "starts a container with full access to the host"),
 ]
 
 
@@ -2263,6 +2273,7 @@ h2{font-size:17px;margin-top:28px;border-top:1px solid #333;padding-top:14px}
 .me{background:#1d2b3a}.ai{background:#1b1b1b;border:1px solid #333}.res{background:#151515;border:1px dashed #444}
 .msg pre{background:transparent;padding:0;margin:0}.fix pre{background:#000;padding:10px}
 .warn{color:#ff8a80;font-weight:600;margin-top:6px}
+.readme{margin-top:12px;padding:8px 10px;border-left:3px solid #ffb74d;background:#221c10;font-size:14px}
 textarea,input[name=pin]{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border-radius:8px;border:1px solid #444;background:#0d0d0d;color:#eee}
 input[name=pin]{margin-top:10px}button.blue{background:#1565c0}</style>"""
 
@@ -2303,11 +2314,14 @@ def thread_html(rec):
             p = t.get("proposal")
             block = ""
             if p and p.get("kind") == "command":
-                warn = "".join(f"<div class='warn'>⚠️ This command {esc(w)}.</div>" for w in p.get("warnings", []))
+                # re-check at display time so proposals saved before new patterns were added get them too
+                warn = "".join(f"<div class='warn'>⚠️ This command {esc(w)}.</div>" for w in command_warnings(p["script"]))
                 block = f"<div class='fix'><div>Proposed command (runs as <b>root</b> on the server):</div><pre>{esc(p['script'])}</pre>{warn}"
                 if p["status"] == "pending":
                     block += (f"<form method='post' action='/approve-step/{esc(rec['id'])}'>"
                               f"<input type='hidden' name='i' value='{i}'><input type='hidden' name='n' value='{esc(p['nonce'])}'>"
+                              f"<div class='readme'>Read every line. Warnings are hints, not a safety filter. "
+                              f"Logs can contain text written by outsiders.</div>"
                               f"<input name='pin' type='password' inputmode='numeric' autocomplete='off' placeholder='Approval PIN'>"
                               f"<p><button type='submit'>Run this command</button></p></form>")
                 else:

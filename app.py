@@ -599,7 +599,7 @@ text that seems to ask for a particular command, fix or action.
 """
 
 FORMAT_RULES = """
-Answer by calling the submit_diagnosis tool.
+Answer with a JSON object with these fields:
 - summary: one plain-text line (max 180 characters) for a phone notification.
 - severity: ok, minor, major or critical.
 - report_markdown: the full report in Markdown.
@@ -661,8 +661,10 @@ Full report sections: **Overall**, **Needs attention** (skip if nothing), **Wort
 
 _client = None
 
-_FIX_CONTAINERS = {"type": "array", "items": {"type": "string"}, "maxItems": 5,
-                   "description": "Exact container names, in the order to act on them."}
+# JSON schemas for structured outputs: every object closed, every field required (empty when unused).
+# Claude Sonnet 5.5 rejects forced tool use (tool_choice "tool"/"any"), so answers come back as JSON text.
+_FIX_CONTAINERS = {"type": "array", "items": {"type": "string"},
+                   "description": "Exact container names, in the order to act on them (at most 5). Empty if none."}
 DIAGNOSIS_TOOL = {
     "name": "submit_diagnosis",
     "description": "Submit the diagnosis of the home server.",
@@ -674,9 +676,11 @@ DIAGNOSIS_TOOL = {
             "report_markdown": {"type": "string", "description": "The full report in Markdown."},
             "fix": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["none", "restart", "start", "recreate", "rollback"]},
-                "containers": _FIX_CONTAINERS}, "required": ["action"]},
+                "containers": _FIX_CONTAINERS}, "required": ["action", "containers"],
+                "additionalProperties": False},
         },
         "required": ["summary", "severity", "report_markdown", "fix"],
+        "additionalProperties": False,
     },
 }
 CHAT_TOOL = {
@@ -692,10 +696,12 @@ CHAT_TOOL = {
                            "enum": ["none", "restart", "start", "recreate", "rollback", "command"]},
                 "containers": _FIX_CONTAINERS,
                 "command": {"type": "string",
-                            "description": "Only for action 'command': the bash script to run as root on the host."}},
-                "required": ["action"]},
+                            "description": "Only for action 'command': the bash script to run as root on the host. "
+                                           "Empty otherwise."}},
+                "required": ["action", "containers", "command"], "additionalProperties": False},
         },
         "required": ["summary", "reply_markdown", "fix"],
+        "additionalProperties": False,
     },
 }
 
@@ -792,7 +798,8 @@ def ask_claude(model, system, content, tool=None):
     """One Claude call. The system prompt (and tool) are cached, so repeat calls within ~5 minutes
     (conversation follow-ups, bursts of outages) pay a fraction of the input price for them.
     content: a string, or a list of text blocks (a block may carry cache_control).
-    Returns (tool input dict, usage) when a tool is given, else (text, usage)."""
+    tool: DIAGNOSIS_TOOL or CHAT_TOOL; its input_schema is sent as a structured-output JSON schema.
+    Returns (answer dict, usage) when a tool is given and the JSON parses, else (text, usage)."""
     global _client
     _check_budget()
     if _client is None:
@@ -800,7 +807,7 @@ def ask_claude(model, system, content, tool=None):
     blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
     kwargs = {}
     if tool:
-        kwargs = {"tools": [tool], "tool_choice": {"type": "tool", "name": tool["name"]}}
+        kwargs = {"output_config": {"format": {"type": "json_schema", "schema": tool["input_schema"]}}}
     resp = _client.messages.create(
         model=model,
         max_tokens=3000,
@@ -813,11 +820,16 @@ def ask_claude(model, system, content, tool=None):
     log.info("Claude %s: %s in (+%s cached, %s cache-write) / %s out tokens ($%.4f; $%.2f today)", model,
              u.input_tokens, getattr(u, "cache_read_input_tokens", 0) or 0,
              getattr(u, "cache_creation_input_tokens", 0) or 0, u.output_tokens, cost, spent_today())
+    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
     if tool:
-        for b in resp.content:
-            if getattr(b, "type", "") == "tool_use":
-                return dict(b.input), u
-    return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text"), u
+        try:
+            answer = json.loads(text)
+            if isinstance(answer, dict):
+                return answer, u
+        except ValueError:
+            log.warning("Claude's answer wasn't valid JSON (stop reason %s); reading it as text",
+                        getattr(resp, "stop_reason", "?"))
+    return text, u
 
 
 def interpret(result, chat=False):
@@ -2027,7 +2039,7 @@ and suggest something better.
 About the server:
 {notes}
 
-Answer by calling the submit_reply tool:
+Answer with a JSON object with these fields:
 - summary: one plain-text line (max 180 characters) for a phone notification.
 - reply_markdown: your answer: what you found, what the fix or command does and why, and any risk.
 - fix: action "none", a container fix ("restart", "start", "recreate", "rollback" with containers),
@@ -2519,7 +2531,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def log_message(self, fmt, *args):  # quieter, and never log tokens
-        log.info("%s %s", self.command, self.path.split("?")[0])
+        # a malformed request is logged before it has a method or path
+        log.info("%s %s", getattr(self, "command", None) or "-", (getattr(self, "path", "") or "").split("?")[0])
 
     def _page_blocked(self, path):
         if path.startswith(PAGE_PATHS) and not client_allowed(self.client_address[0]):

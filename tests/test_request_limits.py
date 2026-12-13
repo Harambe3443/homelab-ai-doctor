@@ -82,6 +82,11 @@ while s.recv(4096):
 s.close()
 assert 1.5 < time.time() - t0 < 6, time.time() - t0
 
+# malformed request lines (an HTTPS client on the HTTP port, junk) get a 400 instead of crashing the logger
+for junk in (b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03\r\n\r\n", b"GET\r\n\r\n",
+             b"GET / HTTP/9.9\r\n\r\n", b"hello there\r\n\r\n"):
+    status, _ = raw(junk)
+    assert status.startswith(b"HTTP/") and (b" 400 " in status or b" 505 " in status), (junk, status)
 assert requests.get(B + "/health").text == "ok"   # server still alive after all of the above
 print("ALL REQUEST LIMIT TESTS PASSED")
 

@@ -2,6 +2,16 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-13
+
+### Fixed
+- **Outage diagnoses and conversation replies failed with Claude Sonnet 5.5** (400: tool_choice "tool" and
+  "any" are not supported for this model). Answers now use structured outputs (a JSON schema in
+  `output_config`), which Sonnet 5.5 and Haiku 5.5 both support. Daily checks on Haiku were not affected.
+  If an answer still isn't valid JSON, it is read as text instead of failing.
+- A malformed request (for example HTTPS sent to the HTTP port) crashed the request logger and got no
+  answer; it now gets a 400.
+
 ## [2.0.0] - 2026-12-13
 
 Breaking changes to setup; read the README's **Upgrade notes** before updating.

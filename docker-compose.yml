@@ -58,7 +58,7 @@ services:
     # "image:" and uncomment "build: .".
     # Pin a version tag (see the releases/CHANGELOG) rather than :latest, so an update never arrives
     # unreviewed, especially if you run Watchtower or another auto-updater. Update by changing the tag.
-    image: ghcr.io/harambe3443/homelab-ai-doctor:v2.0.0
+    image: ghcr.io/harambe3443/homelab-ai-doctor:v2.0.1
     # build: .
     container_name: homelab-ai-doctor
     restart: unless-stopped

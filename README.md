@@ -178,7 +178,7 @@ getent group systemd-journal | cut -d: -f3
 ```
 
 6. Start it. The compose file uses the prebuilt image, **pinned to a version tag** (e.g.
-   `ghcr.io/harambe3443/homelab-ai-doctor:v2.0.0`). Keep it pinned rather than using `:latest`, especially if
+   `ghcr.io/harambe3443/homelab-ai-doctor:v2.0.1`). Keep it pinned rather than using `:latest`, especially if
    you run Watchtower or another auto-updater: a tool that can restart your containers and run approved
    commands shouldn't update itself unreviewed. Upgrade by changing the tag after reading the
    [CHANGELOG](CHANGELOG.md). To build from source instead, switch it to `build: .`:

@@ -16,7 +16,7 @@ subprocess.run([sys.executable,"-I","-c",_pin],env={**os.environ,"PIN":"246810"}
 upd=RT+"/base"; tmp=RT+"/data"; os.makedirs(tmp+"/r", exist_ok=True)
 for f in glob.glob(tmp+"/r/*")+glob.glob(RT+"/base/status/*")+glob.glob(RT+"/base/requests/*")+[RT+"/etc/pin-failures.json",RT+"/cmd.log"]:
     if os.path.exists(f): os.remove(f)
-os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","UPDATER_DIR":upd,"PORT":"18770","REPORT_BASE_URL":"http://127.0.0.1:18770",
+os.environ.update({"WEBHOOK_TOKEN":"tok","ANTHROPIC_API_KEY":"x","UPDATER_DIR":upd,"REPORT_ALLOW_FROM":"127.0.0.0/8","PORT":"18770","REPORT_BASE_URL":"http://127.0.0.1:18770",
   "DOCKER_URL":"http://127.0.0.1:23781","DOCKER_FIX_URL":"http://127.0.0.1:23782","WATCH_DOCKER":"false","GLUETUN_WATCH":"false","UPDATES_WATCH":"false"})
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),".."))
 import app

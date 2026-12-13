@@ -218,8 +218,20 @@ All settings are in [`.env.example`](.env.example), with comments. The most usef
 
 **Don't expose port 8765 to the internet.** Use your LAN, or a VPN such as Tailscale or WireGuard, to reach reports from your phone.
 
-> **Lock report pages to your VPN.** Set `REPORT_ALLOW_FROM=100.64.0.0/10` (all Tailscale addresses) so
-> only your own devices can open reports, approve fixes or chat. You can also set `BIND_IP` to the server's
+> **Lock report pages to your VPN (recommended: `REPORT_ALLOW_FROM=100.64.0.0/10`).** That allows all
+> Tailscale addresses and nothing else, so only your own devices can open reports, approve fixes or chat.
+> If the host command runner is installed and neither `REPORT_ALLOW_FROM` nor `BIND_IP` is set, PIN-approved
+> commands are refused (container fixes still work) and a warning is logged at startup.
+>
+> **Your firewall doesn't protect this port.** Ports published by Docker skip UFW/iptables rules on the
+> host, so "deny 8765" in UFW does nothing. Use `REPORT_ALLOW_FROM` / `BIND_IP` instead.
+>
+> **The page is plain HTTP.** Your PIN travels unencrypted unless you reach the page over a VPN (Tailscale
+> and WireGuard encrypt traffic) or HTTPS. For HTTPS with no certificates to manage, use `tailscale serve`:
+> run `sudo tailscale serve --bg 8765` on the server and set `REPORT_BASE_URL=https://SERVER.TAILNET.ts.net`.
+> Tailscale then connects to the doctor from the server itself, so set `BIND_IP=127.0.0.1` and
+> `REPORT_ALLOW_FROM=172.16.0.0/12` (Docker's internal addresses) so that it's the *only* way in.
+> You can also set `BIND_IP` to the server's
 > Tailscale IP so the port only listens there, but then Docker must start after Tailscale at boot, or the
 > container fails to start (`REPORT_ALLOW_FROM` doesn't have that problem).
 >

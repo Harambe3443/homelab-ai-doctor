@@ -2127,10 +2127,12 @@ def approve_step(rid, idx, nonce, pin):
             write_report(rec)
             return False, "This approval expired. Ask Claude again if you still need it."
         if prop.get("kind") == "command":
-            if not re.fullmatch(r"\d{6,12}", pin or ""):
-                return False, "Enter your approval PIN (6–12 digits)."
             if not os.path.isdir(UPD_REQUESTS):
                 return False, "The command runner isn't installed on the server (host/install-command-runner.sh)."
+            if not network_restricted():
+                return False, COMMANDS_NEED_RESTRICTION
+            if not re.fullmatch(r"\d{6,12}", pin or ""):
+                return False, "Enter your approval PIN (6–12 digits)."
             cid = secrets.token_urlsafe(10).replace("-", "a").replace("_", "b")
             req = os.path.join(UPD_REQUESTS, f"cmd-{cid}.json")
             atomic_write_json(req, {"id": cid, "pin": pin, "script": prop["script"]})
@@ -2366,6 +2368,18 @@ for _net in (env("REPORT_ALLOW_FROM", "") or "").split(","):
 PAGE_PATHS = ("/r/", "/approve/", "/approve-step/", "/ask/")
 
 
+BIND_IP = env_str("BIND_IP")
+COMMANDS_NEED_RESTRICTION = (
+    "Commands are turned off: the command runner is installed, but report pages are open to anyone who can "
+    "reach this server (BIND_IP and REPORT_ALLOW_FROM are both empty). Set REPORT_ALLOW_FROM in .env, e.g. "
+    "REPORT_ALLOW_FROM=100.64.0.0/10 to allow only Tailscale, then restart the doctor. Container fixes still work.")
+
+
+def network_restricted():
+    """True when report pages (which carry PIN-approved commands) aren't open to everyone."""
+    return bool(BIND_IP or REPORT_ALLOW_FROM)
+
+
 def client_allowed(addr):
     if not REPORT_ALLOW_FROM:
         return True
@@ -2564,6 +2578,12 @@ def main():
     if missing:
         log.warning("Missing settings in .env: %s", ", ".join(missing))
     threading.Thread(target=scheduler, daemon=True).start()
+    if os.path.isdir(UPD_REQUESTS) and not network_restricted():
+        log.warning("!" * 78)
+        log.warning("SECURITY: the host command runner is installed, but report pages are reachable by anyone")
+        log.warning("on your network (BIND_IP and REPORT_ALLOW_FROM are empty). PIN-approved commands are")
+        log.warning("REFUSED until you set REPORT_ALLOW_FROM (e.g. 100.64.0.0/10 for Tailscale only).")
+        log.warning("!" * 78)
     check_fix_proxy()
     if WATCH_DOCKER:
         threading.Thread(target=docker_watcher, daemon=True).start()

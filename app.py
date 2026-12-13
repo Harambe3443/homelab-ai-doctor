@@ -1081,7 +1081,7 @@ def execute_fix(rid, nonce):
         if not rec or not rec.get("fix"):
             return False, "There is no fix to approve on this report."
         fx = rec["fix"]
-        if not secrets.compare_digest(nonce or "", fx.get("nonce", "")):
+        if not safe_equal(nonce or "", fx.get("nonce", "")):
             return False, "This approval link is not valid."
         if fx["status"] != "pending":
             return False, f"This fix was already {fx['status']}."
@@ -2138,7 +2138,7 @@ def approve_step(rid, idx, nonce, pin):
             prop = item["proposal"]
         except (TypeError, KeyError, IndexError):
             return False, "Nothing to approve here."
-        if not prop or not secrets.compare_digest(nonce or "", prop.get("nonce", "")):
+        if not prop or not safe_equal(nonce or "", prop.get("nonce", "")):
             return False, "This approval link is not valid."
         if prop["status"] != "pending":
             return False, f"This was already {prop['status']}."
@@ -2415,9 +2415,23 @@ def client_allowed(addr):
     return any(ip in n for n in REPORT_ALLOW_FROM)
 
 
-def token_ok(qs):
-    tok = (qs.get("token") or [""])[0]
-    return bool(WEBHOOK_TOKEN) and secrets.compare_digest(tok, WEBHOOK_TOKEN)
+def safe_equal(a, b):
+    """Constant-time comparison that never raises: compare_digest refuses non-ASCII str, so compare the
+    UTF-8 bytes. Bad input (wrong type, odd characters) just doesn't match."""
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
+    return secrets.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
+
+
+def token_ok(qs, headers=None):
+    """The webhook token, from `Authorization: Bearer <token>` (preferred: it stays out of URLs and
+    logs) or `?token=`."""
+    if not WEBHOOK_TOKEN:
+        return False
+    auth = (headers.get("Authorization") or "") if headers is not None else ""
+    if auth[:7].lower() == "bearer " and safe_equal(auth[7:].strip(), WEBHOOK_TOKEN):
+        return True
+    return safe_equal((qs.get("token") or [""])[0], WEBHOOK_TOKEN)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2468,15 +2482,15 @@ class Handler(BaseHTTPRequestHandler):
             rec = load_report(rid)
             fx = (rec or {}).get("fix")
             nonce = (qs.get("n") or [""])[0]
-            if not fx or not secrets.compare_digest(nonce, fx.get("nonce", "")):
+            if not fx or not safe_equal(nonce, fx.get("nonce", "")):
                 return self._html(403, simple_page("Not valid", "This approval link is not valid."))
             return self._html(200, report_page(rec, show_button=True))
         if u.path == "/status":
-            if not token_ok(qs):
+            if not token_ok(qs, self.headers):
                 return self._send(403, "bad token")
             return self._send(200, INTEG.status_text() + "\n")
         if u.path == "/gluetun":
-            if not token_ok(qs):
+            if not token_ok(qs, self.headers):
                 return self._send(403, "bad token")
             try:
                 problems, info, _, deps, _ = check_gluetun()
@@ -2487,7 +2501,7 @@ class Handler(BaseHTTPRequestHandler):
             out += ["", "Containers sharing gluetun's network: " + (", ".join(deps) or "none")]
             return self._send(200, "\n".join(out) + "\n")
         if u.path == "/run":
-            if not token_ok(qs):
+            if not token_ok(qs, self.headers):
                 return self._send(403, "bad token")
             mode = (qs.get("mode") or ["daily"])[0]
             send = (qs.get("notify") or ["true"])[0].lower() != "false"
@@ -2545,7 +2559,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._html(200 if started else 409, simple_page(title, msg, rid))
 
         if u.path == "/alert":
-            if not token_ok(qs):
+            if not token_ok(qs, self.headers):
                 return self._send(403, "bad token")
             try:
                 body = json.loads(raw or b"{}")
@@ -2560,7 +2574,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path != "/kuma":
             return self._send(404, "not found")
-        if not token_ok(qs):
+        if not token_ok(qs, self.headers):
             return self._send(403, "bad token")
         try:
             payload = json.loads(raw or b"{}")

@@ -168,14 +168,19 @@ docker logs homelab-ai-doctor
 8. Try a health check (replace `YOURTOKEN`). It prints a link to the report:
 
 ```bash
-curl "http://localhost:8765/run?token=YOURTOKEN&mode=daily&notify=false"
+curl -H "Authorization: Bearer YOURTOKEN" "http://localhost:8765/run?mode=daily&notify=false"
 ```
 
 ### Uptime Kuma (optional)
 
 **Settings → Notifications → Setup Notification → Webhook**
-- Post URL: `http://SERVER_IP:8765/kuma?token=YOURTOKEN`
+- Post URL: `http://SERVER_IP:8765/kuma`
 - Request Body: *Preset – application/json*
+- Additional Headers (preferred: keeps the token out of URLs and logs):
+  ```json
+  {"Authorization": "Bearer YOURTOKEN"}
+  ```
+  Or, if your tool can't send headers, put it in the URL instead: `http://SERVER_IP:8765/kuma?token=YOURTOKEN`.
 
 Monitors are matched to containers by name, or by port. Use `MONITOR_MAP` in `.env` for ones that don't match.
 
@@ -203,7 +208,7 @@ watcher uses the same rules: confirm a problem before alerting, diagnose it **on
 | Telegram bot | Alerts with buttons. **Reply to an alert to talk to Claude**; `/status` and `/check` commands |
 | Home Assistant (MQTT discovery) | Entities appear automatically: problem sensor, last report, AI spend, pending updates/approvals, a "Run health check" button and optionally "Approve latest container fix" |
 
-**Feed it alerts from other tools:** `POST /alert?token=…&source=NAME` accepts Grafana and Prometheus
+**Feed it alerts from other tools:** `POST /alert?source=NAME` with the `Authorization: Bearer` header (or `?token=`) accepts Grafana and Prometheus
 Alertmanager payloads, Netdata, Beszel, Healthchecks.io and generic JSON. Firing alerts get diagnosed,
 and resolved alerts close the problem.
 
@@ -267,15 +272,17 @@ All settings are in [`.env.example`](.env.example), with comments. The most usef
 
 ## Endpoints
 
+These need your `WEBHOOK_TOKEN`, sent as `Authorization: Bearer YOURTOKEN` (preferred) or `?token=YOURTOKEN`.
+
 | Path | |
 |---|---|
-| `POST /kuma?token=` | Uptime Kuma webhook |
-| `GET /run?token=&mode=daily` | Run the daily check now |
-| `GET /run?token=&mode=incident&target=NAME` | Diagnose a container now |
-| `GET /gluetun?token=` | Gluetun status, without using AI |
-| `GET /status?token=` | Open problems, pending updates and today's AI spend |
-| `POST /alert?token=&source=NAME` | Alerts from Grafana, Alertmanager, Netdata, Beszel, Healthchecks… |
-| `GET /r/<id>` | A report (links are unguessable; keep the port on your LAN or VPN) |
+| `POST /kuma` | Uptime Kuma webhook |
+| `GET /run?mode=daily` | Run the daily check now |
+| `GET /run?mode=incident&target=NAME` | Diagnose a container now |
+| `GET /gluetun` | Gluetun status, without using AI |
+| `GET /status` | Open problems, pending updates and today's AI spend |
+| `POST /alert?source=NAME` | Alerts from Grafana, Alertmanager, Netdata, Beszel, Healthchecks… |
+| `GET /r/<id>` | A report page. No token: protected instead by `REPORT_ALLOW_FROM` and an unguessable link |
 
 **Don't expose port 8765 to the internet.** Use your LAN, or a VPN such as Tailscale or WireGuard, to reach reports from your phone.
 

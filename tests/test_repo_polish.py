@@ -19,4 +19,9 @@ top = readme[:readme.index("## How it works")]
 assert "TODO(screenshots)" in top and "docs/report-page.png" in top and "docs/notification.png" in top
 assert top.count("<!--") == 1 and top.count("-->") == 1   # placeholders stay hidden until uncommented
 assert "SECURITY.md" in readme and "CHANGELOG.md" in readme
+# nothing in data/ is tracked, so git never needs to look inside the locked folder
+assert os.path.exists(os.path.join(ROOT, "setup-notes.example.txt"))
+assert not os.path.exists(os.path.join(ROOT, "data", "setup-notes.example.txt"))
+assert "data/" in read(".gitignore").splitlines() and "!data/" not in read(".gitignore")
+assert "cp setup-notes.example.txt data/setup-notes.txt" in read("README.md")
 print("ALL REPO-POLISH TESTS PASSED")

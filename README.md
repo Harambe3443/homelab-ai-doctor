@@ -136,7 +136,7 @@ cp .env.example .env
 ```
 
 ```bash
-cp data/setup-notes.example.txt data/setup-notes.txt
+mkdir -p data && cp setup-notes.example.txt data/setup-notes.txt
 ```
 
 3. Generate a webhook token:
@@ -172,6 +172,9 @@ chmod 600 .env
 ```bash
 sudo chmod 700 data
 ```
+
+After this, edit your notes with `sudo nano data/setup-notes.txt`. Nothing in `data` is part of the repo, so
+`git pull` never needs to look inside it.
 
 ```bash
 getent group systemd-journal | cut -d: -f3

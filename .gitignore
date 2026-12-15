@@ -1,7 +1,6 @@
 # secrets and local state: never commit these
 .env
-data/*
-!data/setup-notes.example.txt
+data/
 
 __pycache__/
 *.pyc

@@ -2,6 +2,13 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The setup notes example moved from `data/setup-notes.example.txt` to `setup-notes.example.txt`, and all
+  of `data/` is now ignored by git. With `data` locked to the doctor's user (`chmod 700`), `git pull` failed
+  on that one tracked file.
+
 ## [2.0.1] - 2026-12-13
 
 ### Fixed
